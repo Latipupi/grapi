@@ -2,6 +2,7 @@ package com.apotek.modules.expenses.service;
 import com.apotek.modules.expenses.model.*;
 import com.apotek.modules.expenses.repository.*;
 
+import com.apotek.core.security.TenantContext;
 import com.apotek.modules.debt.model.Debt;
 import com.apotek.modules.debt.repository.DebtRepository;
 import com.apotek.modules.inventory.model.InventoryBatch;
@@ -64,8 +65,9 @@ public class FinanceService {
         LocalDateTime start = LocalDateTime.of(startDate, LocalTime.MIN);
         LocalDateTime end = LocalDateTime.of(endDate, LocalTime.MAX);
 
-        List<SaleDetail> details = saleDetailRepository.findCompletedByBranchAndSaleDateBetween(branchId, start, end);
-        List<SalesReturnDetail> returnDetails = salesReturnDetailRepository.findByBranchIdAndCreatedAtBetween(branchId, start, end);
+        String tenantId = TenantContext.getCurrentTenant();
+        List<SaleDetail> details = saleDetailRepository.findCompletedByTenantAndBranchAndSaleDateBetween(tenantId, branchId, start, end);
+        List<SalesReturnDetail> returnDetails = salesReturnDetailRepository.findByTenantAndBranchIdAndCreatedAtBetween(tenantId, branchId, start, end);
 
         BigDecimal grossSales = BigDecimal.ZERO;
         BigDecimal grossCost = BigDecimal.ZERO;

@@ -1,5 +1,6 @@
 package com.apotek.modules.reports.controller;
 
+import com.apotek.core.security.TenantContext;
 import com.apotek.modules.sales.model.Sale;
 import com.apotek.modules.sales.model.SaleDetail;
 import com.apotek.modules.sales.repository.SaleDetailRepository;
@@ -213,8 +214,9 @@ public class ReportController {
         LocalDateTime start = startLd.atStartOfDay();
         LocalDateTime end = endLd.atTime(23, 59, 59, 999999999);
 
-        List<SaleDetail> details = saleDetailRepository.findCompletedByBranchAndSaleDateBetween(branchId, start, end);
-        List<SalesReturnDetail> returnDetails = salesReturnDetailRepository.findByBranchIdAndCreatedAtBetween(branchId, start, end);
+        String tenantId = TenantContext.getCurrentTenant();
+        List<SaleDetail> details = saleDetailRepository.findCompletedByTenantAndBranchAndSaleDateBetween(tenantId, branchId, start, end);
+        List<SalesReturnDetail> returnDetails = salesReturnDetailRepository.findByTenantAndBranchIdAndCreatedAtBetween(tenantId, branchId, start, end);
         List<Expense> expenses = expenseRepository.findExpensesWithFilters(branchId, startLd, endLd);
         List<Debt> unpaidDebts = (branchId != null)
                 ? debtRepository.findByBranchIdOrderByDueDateDesc(branchId)

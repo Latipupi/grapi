@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useSelector } from 'react-redux';
+import type { RootState } from '../store';
 import api from '../api/api';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
@@ -79,6 +81,7 @@ interface Branch {
 }
 
 const ProfitLossPage: React.FC = () => {
+  const tenantId = useSelector((state: RootState) => state.auth.tenantId);
   const [branchId, setBranchId] = useState<string>('');
   const [startDate, setStartDate] = useState<string>(
     new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0]
@@ -110,7 +113,7 @@ const ProfitLossPage: React.FC = () => {
   }, [branchId, startDate, endDate, itemSearch]);
 
   const { data: branches } = useQuery<Branch[]>({
-    queryKey: ['branches'],
+    queryKey: ['branches', tenantId],
     queryFn: async () => {
       const res = await api.get('/branches');
       return res.data;
@@ -118,7 +121,7 @@ const ProfitLossPage: React.FC = () => {
   });
 
   const { data: settings } = useQuery<any>({
-    queryKey: ['settings'],
+    queryKey: ['settings', tenantId],
     queryFn: async () => {
       try {
         const res = await api.get('/settings');
@@ -136,7 +139,7 @@ const ProfitLossPage: React.FC = () => {
   }, [settings]);
 
   const { data: report, isLoading, refetch: refetchReport } = useQuery<ProfitLossData>({
-    queryKey: ['report', 'finance', 'profit-loss', branchId, startDate, endDate],
+    queryKey: ['report', 'finance', 'profit-loss', tenantId, branchId, startDate, endDate],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (branchId) params.append('branchId', branchId);

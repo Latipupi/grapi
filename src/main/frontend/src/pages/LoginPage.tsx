@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useDispatch } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import { setCredentials } from '../store/authSlice';
 import api from '../api/api';
@@ -14,7 +15,9 @@ import {
   ShieldCheck,
   CheckCircle2,
   Eye,
-  EyeOff
+  EyeOff,
+  Phone,
+  X
 } from 'lucide-react';
 
 const LoginPage: React.FC = () => {
@@ -23,9 +26,11 @@ const LoginPage: React.FC = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
   
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,6 +39,7 @@ const LoginPage: React.FC = () => {
 
     try {
       const response = await api.post('/auth/login', { username, password });
+      queryClient.clear();
       dispatch(setCredentials(response.data));
       navigate('/');
     } catch (err: any) {
@@ -106,7 +112,7 @@ const LoginPage: React.FC = () => {
             className="grid grid-cols-2 gap-6"
           >
             {[
-              { icon: <ShieldCheck className="w-5 h-5" />, text: "Data Terenkripsi" },
+              { icon: <ShieldCheck className="w-5 h-5" />, text: "Data Terisolasi" },
               { icon: <CheckCircle2 className="w-5 h-5" />, text: "Multi-Cabang" }
             ].map((item, i) => (
               <div key={i} className="flex items-center gap-3 text-emerald-100 font-medium">
@@ -188,7 +194,13 @@ const LoginPage: React.FC = () => {
               <div className="space-y-2">
                 <div className="flex justify-between items-center ml-1">
                   <label className="text-sm font-bold text-slate-700">Password</label>
-                  <button type="button" className="text-xs font-bold text-emerald-600 hover:text-emerald-700">Lupa Password?</button>
+                  <button
+                    type="button"
+                    onClick={() => setForgotPasswordOpen(true)}
+                    className="text-xs font-bold text-emerald-600 hover:text-emerald-700"
+                  >
+                    Lupa Password?
+                  </button>
                 </div>
                 <div className="relative group">
                   <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
@@ -251,6 +263,71 @@ const LoginPage: React.FC = () => {
           </p>
         </div>
       </div>
+
+      {/* Forgot Password Help Modal */}
+      <AnimatePresence>
+        {forgotPasswordOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 sm:p-8 space-y-6 relative"
+            >
+              <button
+                type="button"
+                onClick={() => setForgotPasswordOpen(false)}
+                className="absolute top-5 right-5 p-2 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+              <div className="space-y-2">
+                <h3 className="text-2xl font-extrabold text-slate-900">Bantuan Reset Password</h3>
+                <p className="text-sm text-slate-500">
+                  Demi keamanan data transaksi apotek, reset password dilakukan melalui verifikasi:
+                </p>
+              </div>
+
+              <div className="space-y-3 text-sm">
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-1">
+                  <p className="font-bold text-slate-800">Untuk Kasir / Staff Apotek</p>
+                  <p className="text-slate-600 text-xs leading-relaxed">
+                    Hubungi <strong>Owner / Admin Apotek</strong> Anda. Owner dapat mengatur ulang password Anda langsung melalui menu <em>Master Data &rarr; Pengguna</em>.
+                  </p>
+                </div>
+                <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-100 space-y-1">
+                  <p className="font-bold text-emerald-900">Untuk Owner Apotek</p>
+                  <p className="text-emerald-800/80 text-xs leading-relaxed">
+                    Hubungi Administrator Grapi via WhatsApp dengan menyebutkan <strong>ID Apotek</strong> dan <strong>Username</strong> Anda untuk verifikasi reset password.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-3">
+                <button
+                  type="button"
+                  onClick={() => setForgotPasswordOpen(false)}
+                  className="flex-1 py-3 px-4 rounded-xl border border-slate-200 text-slate-600 font-bold text-sm hover:bg-slate-50 transition-colors"
+                >
+                  Tutup
+                </button>
+                <a
+                  href={`https://wa.me/6285221081755?text=${encodeURIComponent(
+                    `Halo Admin Grapi, saya Owner apotek membutuhkan bantuan reset password untuk username: ${username || '-'}`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Phone className="w-4 h-4" />
+                  Hubungi Admin WA
+                </a>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

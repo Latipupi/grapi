@@ -49,7 +49,7 @@ public class AutoReorderController {
         // 1. Fetch sales details in last 30 days to calculate average daily sales (sales velocity)
         LocalDateTime start30DaysAgo = LocalDateTime.now().minusDays(30);
         LocalDateTime now = LocalDateTime.now();
-        List<SaleDetail> sales30Days = saleDetailRepository.findByCreatedAtBetween(start30DaysAgo, now);
+        List<SaleDetail> sales30Days = saleDetailRepository.findBySaleTenantIdAndCreatedAtBetween(tenantId, start30DaysAgo, now);
 
         // Sum quantities sold per product
         Map<Long, BigDecimal> productSalesSum = new HashMap<>();

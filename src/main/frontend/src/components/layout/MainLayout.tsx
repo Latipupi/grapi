@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
+import { useQueryClient } from '@tanstack/react-query';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import type { RootState } from '../../store';
@@ -69,6 +70,7 @@ const MainLayout: React.FC = () => {
   const location = useLocation();
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   React.useEffect(() => {
     const handleResize = () => {
@@ -94,6 +96,7 @@ const MainLayout: React.FC = () => {
   };
 
   const handleLogout = () => {
+    queryClient.clear();
     dispatch(logout());
     navigate('/login');
     setLogoutModalOpen(false);

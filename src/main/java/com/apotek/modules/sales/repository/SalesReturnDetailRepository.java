@@ -18,6 +18,11 @@ public interface SalesReturnDetailRepository extends JpaRepository<SalesReturnDe
     
     List<SalesReturnDetail> findBySaleDetailId(Long saleDetailId);
 
-    @Query("SELECT srd FROM SalesReturnDetail srd WHERE (:branchId IS NULL OR srd.salesReturn.branch.id = :branchId) AND srd.createdAt >= :start AND srd.createdAt <= :end")
-    List<SalesReturnDetail> findByBranchIdAndCreatedAtBetween(@Param("branchId") Long branchId, @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+    @Query("SELECT srd FROM SalesReturnDetail srd JOIN FETCH srd.salesReturn sr WHERE sr.tenantId = :tenantId AND (:branchId IS NULL OR sr.branch.id = :branchId) AND srd.createdAt >= :start AND srd.createdAt <= :end")
+    List<SalesReturnDetail> findByTenantAndBranchIdAndCreatedAtBetween(
+            @Param("tenantId") String tenantId,
+            @Param("branchId") Long branchId,
+            @Param("start") LocalDateTime start,
+            @Param("end") LocalDateTime end
+    );
 }
