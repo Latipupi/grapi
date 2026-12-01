@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Presentasi Grapi (G-Apotek) — Sistem Manajemen Apotek Modern</title>
+  <style>
+    :root {
+      --emerald-950: #022c22;
+      --emerald-900: #064e3b;
+      --emerald-700: #047857;
+      --emerald-600: #059669;
+      --emerald-500: #10b981;
+      --emerald-100: #d1fae5;
+      --emerald-50: #ecfdf5;
+      --slate-900: #0f172a;
+      --slate-800: #1e293b;
+      --slate-600: #475569;
+      --slate-500: #64748b;
+      --slate-200: #e2e8f0;
+      --slate-100: #f1f5f9;
+      --slate-50: #f8fafc;
+      --amber-500: #f59e0b;
+      --rose-600: #e11d48;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #0b1220;
+      color: var(--slate-900);
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .deck-viewport {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      position: relative;
+    }
+
+    .slide {
+      display: none;
+      width: min(1200px, 96vw);
+      height: min(675px, 84vh);
+      background: #ffffff;
+      border-radius: 24px;
+      box-shadow: 0 25px 70px rgba(0, 0, 0, 0.45);
+      padding: 48px 56px;
+      position: relative;
+      overflow: hidden;
+      flex-direction: column;
+      justify-content: space-between;
+      animation: fadeIn 0.25s ease-out;
+    }
+
+    .slide.active { display: flex; }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Dark hero slide */
+    .slide.dark {
+      background: linear-gradient(135deg, var(--emerald-950) 0%, #073b2f 55%, #0f172a 100%);
+      color: #ffffff;
+    }
+
+    .slide.dark::before {
+      content: "";
+      position: absolute;
+      width: 480px;
+      height: 480px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(16, 185, 129, 0.28) 0%, rgba(16, 185, 129, 0) 70%);
+      top: -120px;
+      right: -100px;
+      pointer-events: none;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      background: var(--emerald-50);
+      color: var(--emerald-700);
+      border: 1px solid var(--emerald-100);
+      width: fit-content;
+    }
+
+    .slide.dark .badge {
+      background: rgba(16, 185, 129, 0.16);
+      color: #6ee7b7;
+      border-color: rgba(110, 231, 183, 0.3);
+    }
+
+    h1 {
+      font-size: clamp(34px, 4.2vw, 54px);
+      font-weight: 800;
+      line-height: 1.12;
+      letter-spacing: -0.02em;
+    }
+
+    h2 {
+      font-size: clamp(26px, 3vw, 36px);
+      font-weight: 800;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+      color: var(--slate-900);
+    }
+
+    .slide.dark h2 { color: #ffffff; }
+
+    .subtitle {
+      font-size: 18px;
+      line-height: 1.55;
+      color: var(--slate-600);
+      max-width: 780px;
+      margin-top: 10px;
+    }
+
+    .slide.dark .subtitle { color: #cbd5e1; }
+
+    .accent { color: var(--emerald-500); }
+    .slide.dark .accent { color: #34d399; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 20px;
+      margin-top: 22px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+      margin-top: 22px;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-top: 22px;
+    }
+
+    .card {
+      background: var(--slate-50);
+      border: 1px solid var(--slate-200);
+      border-radius: 18px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .card.highlight {
+      background: var(--emerald-50);
+      border: 2px solid var(--emerald-500);
+      box-shadow: 0 10px 25px rgba(16, 185, 129, 0.12);
+    }
+
+    .card.danger {
+      background: #fff1f2;
+      border-color: #fecdd3;
+    }
+
+    .card-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      font-weight: 800;
+      background: #ffffff;
+      border: 1px solid var(--slate-200);
+      margin-bottom: 4px;
+    }
+
+    .card h3 {
+      font-size: 17px;
+      font-weight: 800;
+      color: var(--slate-900);
+    }
+
+    .card p {
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--slate-600);
+    }
+
+    .pill-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 20px;
+    }
+
+    .pill {
+      padding: 8px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #ecfdf5;
+    }
+
+    .flow-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-top: 26px;
+    }
+
+    .flow-step {
+      background: #ffffff;
+      border: 1px solid var(--slate-200);
+      border-top: 4px solid var(--emerald-600);
+      border-radius: 16px;
+      padding: 20px;
+    }
+
+    .flow-num {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--emerald-700);
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+
+    .metric-box {
+      background: var(--slate-900);
+      color: #ffffff;
+      border-radius: 18px;
+      padding: 22px 26px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-top: 18px;
+    }
+
+    .metric-label { font-size: 12px; color: #94a3b8; font-weight: 700; text-transform: uppercase; }
+    .metric-val { font-size: 24px; font-weight: 800; color: #34d399; margin-top: 4px; }
+
+    .price-tag {
+      font-size: 26px;
+      font-weight: 900;
+      color: var(--emerald-700);
+      margin: 6px 0;
+    }
+
+    .price-sub { font-size: 12px; font-weight: 600; color: var(--slate-500); }
+
+    ul.check-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    ul.check-list li {
+      font-size: 13.5px;
+      color: var(--slate-700);
+      padding-left: 20px;
+      position: relative;
+      line-height: 1.4;
+    }
+
+    ul.check-list li::before {
+      content: "✓";
+      position: absolute;
+      left: 0;
+      color: var(--emerald-600);
+      font-weight: 900;
+    }
+
+    .slide-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--slate-500);
+      border-top: 1px solid var(--slate-100);
+      padding-top: 14px;
+      margin-top: 12px;
+    }
+
+    .slide.dark .slide-footer {
+      border-top-color: rgba(255, 255, 255, 0.12);
+      color: #94a3b8;
+    }
+
+    /* Controls bar */
+    .controls {
+      height: 60px;
+      background: #0f172a;
+      border-top: 1px solid #1e293b;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 28px;
+      color: #cbd5e1;
+      font-size: 13px;
+    }
+
+    .ctrl-group { display: flex; align-items: center; gap: 10px; }
+
+    button.ctrl-btn {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 8px 16px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    button.ctrl-btn:hover { background: var(--emerald-600); border-color: var(--emerald-500); }
+    button.ctrl-btn.primary { background: var(--emerald-600); border-color: var(--emerald-500); }
+
+    .progress-bar {
+      width: 200px;
+      height: 6px;
+      background: #1e293b;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: var(--emerald-500);
+      transition: width 0.25s ease;
+    }
+
+    @media print {
+      body { background: #fff; overflow: visible; height: auto; }
+      .controls { display: none; }
+      .deck-viewport { display: block; padding: 0; }
+      .slide {
+        display: flex !important;
+        width: 100%;
+        height: 100vh;
+        border-radius: 0;
+        box-shadow: none;
+        page-break-after: always;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="deck-viewport">
+
+    <!-- SLIDE 1: COVER -->
+    <section class="slide dark active">
+      <div>
+        <div class="badge">🏥 Platform Manajemen Apotek Modern (Cloud SaaS)</div>
+        <h1 style="margin-top: 28px;">
+          Kelola Apotek Lebih <span class="accent">Rapi, Cepat, &amp; Terkontrol</span> dengan Grapi
+        </h1>
+        <p class="subtitle" style="margin-top: 18px;">
+          Solusi lengkap untuk <strong>Pemilik Apotek (1–2 Cabang)</strong>: mulai dari Kasir POS &amp; Racikan, Kontrol Stok FEFO Anti-Expired, Pengadaan PBF, hingga Laporan Laba Rugi &amp; Neraca otomatis secara real-time.
+        </p>
+        <div class="pill-list">
+          <span class="pill">⚡ Kasir POS + Struk Thermal 58mm</span>
+          <span class="pill">📦 Stok Batch FEFO &amp; Peringatan ED</span>
+          <span class="pill">📊 Laba Rugi &amp; Neraca Real-Time</span>
+          <span class="pill">🏢 Pantau 1–2 Cabang dari 1 HP/Laptop</span>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span><strong>Grapi (G-Apotek)</strong> — Presentasi Solusi Klien</span>
+        <span>Slide 1 / 9</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 2: MASALAH UMUM -->
+    <section class="slide">
+      <div>
+        <div class="badge">⚠️ Tantangan Harian Pemilik Apotek</div>
+        <h2 style="margin-top: 12px;">Kenapa Banyak Apotek Sulit Berkembang?</h2>
+        <p class="subtitle">Saat transaksi harian makin ramai dan mulai membuka cabang ke-2, pencatatan manual atau software kasir biasa sering menimbulkan kebocoran:</p>
+        <div class="grid-2">
+          <div class="card danger">
+            <div class="card-icon">🗓️</div>
+            <h3>Obat Kedaluwarsa (Expired) Tak Terpantau</h3>
+            <p>Kerugian jutaan rupiah per tahun karena stok batch lama tertimbun di rak dan baru sadar saat sudah melewati tanggal ED.</p>
+          </div>
+          <div class="card danger">
+            <div class="card-icon">💸</div>
+            <h3>Selisih Stok &amp; Uang Kasir</h3>
+            <p>Sulit melacak penjualan eceran (tablet/strip) vs beli per box, serta kasir lupa setor atau selisih saat pergantian shift.</p>
+          </div>
+          <div class="card danger">
+            <div class="card-icon">📉</div>
+            <h3>Tidak Tahu Laba Bersih Sebenarnya</h3>
+            <p>Omzet terlihat besar, tapi owner tidak tahu berapa HPP obat, biaya operasional, hutang PBF, dan sisa profit bersih bulan ini.</p>
+          </div>
+          <div class="card danger">
+            <div class="card-icon">🏢</div>
+            <h3>Ribet Pantau Cabang ke-2</h3>
+            <p>Harus datang ke lokasi atau tunggu laporan Excel akhir bulan untuk cek stok menipis dan performa masing-masing cabang.</p>
+          </div>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>Grapi (G-Apotek) — Masalah yang Diselesaikan</span>
+        <span>Slide 2 / 9</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 3: SOLUSI END-TO-END -->
+    <section class="slide">
+      <div>
+        <div class="badge">✨ Solusi Terpadu Grapi</div>
+        <h2 style="margin-top: 12px;">Satu Sistem Terintegrasi dari Hulu ke Hilir</h2>
+        <p class="subtitle">Setiap transaksi di kasir otomatis memotong batch FEFO, mencatat HPP, dan langsung memperbarui Laporan Laba Rugi tanpa input ulang.</p>
+        <div class="flow-row">
+          <div class="flow-step">
+            <div class="flow-num">01 · Pengadaan</div>
+            <h3>Kulakan &amp; Terima PBF</h3>
+            <p style="margin-top: 8px; font-size: 13.5px; color: var(--slate-600);">Auto-reorder saat stok tipis, cetak Surat Pesanan (SP), input No. Batch &amp; ED saat barang datang.</p>
+          </div>
+          <div class="flow-step">
+            <div class="flow-num">02 · Inventori</div>
+            <h3>Stok Multi-Satuan FEFO</h3>
+            <p style="margin-top: 8px; font-size: 13.5px; color: var(--slate-600);">Beli per Box, jual per Tablet/Strip otomatis terkonversi. Transfer stok antar cabang tercatat rapi.</p>
+          </div>
+          <div class="flow-step">
+            <div class="flow-num">03 · Penjualan</div>
+            <h3>Kasir POS &amp; Racikan</h3>
+            <p style="margin-top: 8px; font-size: 13.5px; color: var(--slate-600);">Scan barcode cepat, mode obat racikan + tuslah, rekomendasi cross-selling, struk 58mm &amp; tutup shift.</p>
+          </div>
+          <div class="flow-step">
+            <div class="flow-num">04 · Keuangan</div>
+            <h3>Laba Rugi &amp; Neraca</h3>
+            <p style="margin-top: 8px; font-size: 13.5px; color: var(--slate-600);">Omzet, HPP, biaya operasional, hutang PBF, piutang, hingga komparasi cabang langsung real-time.</p>
+          </div>
+        </div>
+        <div class="metric-box">
+          <div>
+            <div class="metric-label">Kecepatan Transaksi</div>
+            <div class="metric-val">&lt; 10 Detik / Struk</div>
+          </div>
+          <div>
+            <div class="metric-label">Akurasi Stok</div>
+            <div class="metric-val">100% Terlacak Batch</div>
+          </div>
+          <div>
+            <div class="metric-label">Akses Pemilik</div>
+            <div class="metric-val">Real-Time 24/7 Cloud</div>
+          </div>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>Grapi (G-Apotek) — Arsitektur Operasional</span>
+        <span>Slide 3 / 9</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 4: KASIR POS & SHIFT -->
+    <section class="slide">
+      <div>
+        <div class="badge">🛒 Fitur Unggulan 1: Kasir POS &amp; Shift</div>
+        <h2 style="margin-top: 12px;">Kasir Cepat, Bebas Antrean, Anti Selisih</h2>
+        <div class="grid-3">
+          <div class="card">
+            <div class="card-icon">💊</div>
+            <h3>Multi-Satuan &amp; Racikan</h3>
+            <p>Kasir bisa menjual per Tablet, Strip, atau Box dalam 1 produk. Mendukung obat racikan (puyer/kapsul/salep) beserta biaya tuslah &amp; aturan pakai.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon">🧾</div>
+            <h3>Struk Thermal 58mm &amp; Retur</h3>
+            <p>Cetak struk rapi dengan kop apotek otomatis. Mendukung metode Tunai, QRIS, Transfer, Tempo, serta Retur Penjualan yang mengembalikan stok otomatis.</p>
+          </div>
+          <div class="card highlight">
+            <div class="card-icon">🔐</div>
+            <h3>Buka &amp; Tutup Shift Kasir</h3>
+            <p>Kasir wajib input modal awal saat mulai shift dan uang fisik saat tutup shift. Sistem langsung mendeteksi jika ada selisih kas (kurang/lebih).</p>
+          </div>
+        </div>
+        <div class="card" style="margin-top: 18px; flex-direction: row; align-items: center; justify-content: space-between;">
+          <div>
+            <h3>💡 Fitur Bonus Penambah Omzet: Rekomendasi Obat (Cross-Selling) &amp; Kalkulator Dosis</h3>
+            <p>Saat kasir menginput obat demam/antibiotik, sistem otomatis menyarankan vitamin pendamping untuk menaikkan nilai belanja per pelanggan.</p>
+          </div>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>Grapi (G-Apotek) — Operasional Front-Office</span>
+        <span>Slide 4 / 9</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 5: STOK FEFO & PENGADAAN -->
+    <section class="slide">
+      <div>
+        <div class="badge">📦 Fitur Unggulan 2: Inventori FEFO &amp; Pengadaan</div>
+        <h2 style="margin-top: 12px;">Cegah Kerugian Obat Kedaluwarsa &amp; Kehabisan Stok</h2>
+        <div class="grid-2">
+          <div class="card highlight">
+            <div class="card-icon">⏳</div>
+            <h3>Pemotongan Otomatis FEFO (First Expired, First Out)</h3>
+            <p>Saat obat terjual di kasir, Grapi otomatis memotong batch dengan tanggal kedaluwarsa paling dekat terlebih dahulu. Tersedia halaman khusus <strong>Status Batch &amp; Kadaluarsa</strong> dengan peringatan warna.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon">🤖</div>
+            <h3>Rekomendasi Auto-Reorder &amp; Cetak SP</h3>
+            <p>Sistem menghitung kecepatan jual 30 hari terakhir &amp; stok minimum, lalu mengelompokkan draf belanja per PBF. Tinggal klik untuk cetak <strong>Surat Pesanan (SP)</strong> formal apoteker.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon">🔄</div>
+            <h3>Transfer Stok Antar Cabang Atomik</h3>
+            <p>Kirim stok dari Cabang Pusat ke Cabang ke-2 tanpa takut data meleset — batch asal berkurang dan batch tujuan bertambah secara bersamaan.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon">📋</div>
+            <h3>Stock Opname &amp; Riwayat Mutasi</h3>
+            <p>Audit fisik rak lebih cepat dengan perhitungan selisih otomatis. Setiap keluar-masuk obat tercatat di kartu stok digital (Riwayat Mutasi).</p>
+          </div>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>Grapi (G-Apotek) — Manajemen Inventori &amp; PBF</span>
+        <span>Slide 5 / 9</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 6: LAPORAN KEUANGAN & MULTI-CABANG -->
+    <section class="slide">
+      <div>
+        <div class="badge">📊 Fitur Unggulan 3: Keuangan &amp; Laba Rugi</div>
+        <h2 style="margin-top: 12px;">Pantau Profit Bersih &amp; Performa Cabang Kapan Saja</h2>
+        <div class="grid-2">
+          <div class="card highlight">
+            <div class="card-icon">💰</div>
+            <h3>Laporan Laba Rugi &amp; Neraca (Standar PSAK)</h3>
+            <ul class="check-list">
+              <li>Pendapatan Bersih (Penjualan dikurangi Retur)</li>
+              <li>Modal HPP real-time per produk terjual</li>
+              <li>Laba Kotor dikurangi Beban Operasional (Gaji, Listrik, Sewa)</li>
+              <li>Neraca Aktiva vs Pasiva (Kas, Persediaan, Piutang, Hutang PBF)</li>
+            </ul>
+          </div>
+          <div class="card">
+            <div class="card-icon">🏆</div>
+            <h3>Komparasi Cabang &amp; Loyalitas Pelanggan</h3>
+            <ul class="check-list">
+              <li>Bandingkan omzet &amp; margin Cabang Pusat vs Cabang ke-2 dalam 1 layar</li>
+              <li>Pantau Hutang PBF &amp; Piutang Klinik/Pelanggan jatuh tempo</li>
+              <li>Leaderboard Pelanggan Loyal untuk program promo/THR</li>
+              <li>Ekspor &amp; cetak laporan kapan pun dibutuhkan owner</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>Grapi (G-Apotek) — Transparansi Keuangan Pemilik</span>
+        <span>Slide 6 / 9</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 7: KEAMANAN & RBAC -->
+    <section class="slide">
+      <div>
+        <div class="badge">🛡️ Keamanan Data &amp; Pembagian Peran</div>
+        <h2 style="margin-top: 12px;">Data Apotek Terisolasi Penuh &amp; Hak Akses Ketat</h2>
+        <p class="subtitle">Setiap apotek memiliki ruang data yang terisolasi 100%, dan setiap karyawan hanya bisa membuka menu sesuai tugasnya.</p>
+        <div class="grid-3">
+          <div class="card highlight">
+            <div class="card-icon">👑</div>
+            <h3>Owner / Pemilik</h3>
+            <ul class="check-list">
+              <li>Akses penuh semua cabang</li>
+              <li>Lihat Laba Rugi, HPP &amp; Neraca</li>
+              <li>Kelola pengguna &amp; pengaturan</li>
+              <li>Pantau selisih shift kasir</li>
+            </ul>
+          </div>
+          <div class="card">
+            <div class="card-icon">🩺</div>
+            <h3>Staff / Apoteker</h3>
+            <ul class="check-list">
+              <li>Kelola Master Obat &amp; Stok FEFO</li>
+              <li>Input Pembelian PBF &amp; Transfer</li>
+              <li>Stock Opname &amp; Kalkulator Dosis</li>
+              <li><strong>Tidak bisa</strong> lihat Laba Rugi &amp; Modal</li>
+            </ul>
+          </div>
+          <div class="card">
+            <div class="card-icon">🧾</div>
+            <h3>Kasir (Cashier)</h3>
+            <ul class="check-list">
+              <li>Fokus layar Kasir POS &amp; Struk</li>
+              <li>Buka/Tutup Shift Kasir</li>
+              <li>Retur &amp; Stock Opname terbatas</li>
+              <li><strong>Tidak bisa</strong> lihat Laporan Keuangan</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>Grapi (G-Apotek) — Keamanan Multi-Tenant &amp; RBAC</span>
+        <span>Slide 7 / 9</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 8: PAKET HARGA -->
+    <section class="slide">
+      <div>
+        <div class="badge">💎 Investasi Terjangkau</div>
+        <h2 style="margin-top: 12px;">Pilihan Paket Sesuai Skala Apotek Anda</h2>
+        <div class="grid-4">
+          <div class="card">
+            <h3>Free Trial</h3>
+            <div class="price-tag">Gratis</div>
+            <div class="price-sub">Uji coba 14 hari</div>
+            <ul class="check-list">
+              <li>1 Cabang, 2 User</li>
+              <li>POS Kasir &amp; Stok FEFO</li>
+              <li>Coba langsung tanpa risiko</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Basic</h3>
+            <div class="price-tag">Rp 180rb</div>
+            <div class="price-sub">per bulan</div>
+            <ul class="check-list">
+              <li>Maks. 1 Cabang</li>
+              <li>Maks. 2 Pengguna</li>
+              <li>POS, Stok FEFO, Laporan Dasar</li>
+            </ul>
+          </div>
+          <div class="card highlight">
+            <div style="font-size: 11px; font-weight: 800; color: var(--emerald-700); text-transform: uppercase;">⭐ Rekomendasi 1–2 Cabang</div>
+            <h3>Pro</h3>
+            <div class="price-tag">Rp 300rb</div>
+            <div class="price-sub">per bulan (Rp 10rb/hari!)</div>
+            <ul class="check-list">
+              <li>Maks. 2 Cabang (Pusat + Cabang/Gudang)</li>
+              <li>Maks. 5 Pengguna (Owner, Apt, Kasir)</li>
+              <li>Transfer Stok &amp; Komparasi Cabang</li>
+              <li>Laporan Laba Rugi &amp; Neraca</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Pro Unlimited</h3>
+            <div class="price-tag">Rp 500rb</div>
+            <div class="price-sub">per bulan</div>
+            <ul class="check-list">
+              <li>Unlimited Cabang</li>
+              <li>Unlimited Pengguna</li>
+              <li>Semua fitur + dukungan prioritas</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>Grapi (G-Apotek) — Tanpa Biaya Setup Tersembunyi</span>
+        <span>Slide 8 / 9</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 9: LIVE DEMO & CTA -->
+    <section class="slide dark">
+      <div>
+        <div class="badge">🚀 Sesi Live Demo (15 Menit)</div>
+        <h1 style="margin-top: 22px;">Mari Lihat Langsung <span class="accent">Grapi Beraksi!</span></h1>
+        <p class="subtitle">Kita akan simulasi langsung menggunakan akun <strong>Apotek Sehat Mandiri (2 Cabang)</strong>:</p>
+        <div class="grid-2" style="margin-top: 24px;">
+          <div class="card" style="background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.14);">
+            <h3 style="color: #6ee7b7;">1. Dashboard &amp; Pengawasan Owner</h3>
+            <p style="color: #cbd5e1;">Melihat omzet hari ini, alert obat mendekati kedaluwarsa, &amp; stok menipis.</p>
+          </div>
+          <div class="card" style="background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.14);">
+            <h3 style="color: #6ee7b7;">2. Simulasi Kasir POS &amp; Struk</h3>
+            <p style="color: #cbd5e1;">Jual obat multi-satuan, lihat rekomendasi cross-selling, &amp; cetak struk 58mm.</p>
+          </div>
+          <div class="card" style="background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.14);">
+            <h3 style="color: #6ee7b7;">3. FEFO, Auto-Reorder &amp; Transfer Cabang</h3>
+            <p style="color: #cbd5e1;">Cek batch ED terdekat, buat draf PO PBF otomatis, dan transfer ke cabang ke-2.</p>
+          </div>
+          <div class="card" style="background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.14);">
+            <h3 style="color: #6ee7b7;">4. Laba Rugi, Neraca &amp; RBAC</h3>
+            <p style="color: #cbd5e1;">Lihat profit bersih real-time &amp; perbandingan menu Owner vs Kasir.</p>
+          </div>
+        </div>
+      </div>
+      <div class="slide-footer">
+        <span>📞 Konsultasi &amp; Aktivasi Free Trial 14 Hari: <strong>WhatsApp 0852-2108-1755</strong></span>
+        <span>Slide 9 / 9</span>
+      </div>
+    </section>
+
+  </div>
+
+  <div class="controls">
+    <div class="ctrl-group">
+      <strong>Grapi Pitch Deck</strong>
+      <span style="color: #64748b;">|</span>
+      <span id="slideCounter">Slide 1 dari 9</span>
+    </div>
+    <div class="progress-bar">
+      <div class="progress-fill" id="progressFill" style="width: 11.1%"></div>
+    </div>
+    <div class="ctrl-group">
+      <button class="ctrl-btn" onclick="prevSlide()">← Sebelumnya</button>
+      <button class="ctrl-btn primary" onclick="nextSlide()">Berikutnya →</button>
+      <button class="ctrl-btn" onclick="toggleFullscreen()">⛶ Fullscreen</button>
+      <button class="ctrl-btn" onclick="window.print()">🖨️ PDF</button>
+    </div>
+  </div>
+
+  <script>
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    let current = 0;
+
+    function showSlide(index) {
+      current = Math.max(0, Math.min(slides.length - 1, index));
+      slides.forEach((s, i) => s.classList.toggle('active', i === current));
+      document.getElementById('slideCounter').textContent = `Slide ${current + 1} dari ${slides.length}`;
+      document.getElementById('progressFill').style.width = `${((current + 1) / slides.length) * 100}%`;
+    }
+
+    function nextSlide() { showSlide(current + 1); }
+    function prevSlide() { showSlide(current - 1); }
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.();
+      } else {
+        document.exitFullscreen?.();
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
+        e.preventDefault();
+        nextSlide();
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        prevSlide();
+      } else if (e.key === 'f' || e.key === 'F') {
+        toggleFullscreen();
+      }
+    });
+  </script>
+</body>
+</html>
