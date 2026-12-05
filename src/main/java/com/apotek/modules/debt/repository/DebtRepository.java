@@ -30,6 +30,8 @@ public interface DebtRepository extends JpaRepository<Debt, Long> {
     @EntityGraph(attributePaths = {"sale", "sale.customer", "sale.branch", "purchase", "purchase.supplier", "purchase.branch", "branch"})
     Optional<Debt> findBySaleId(Long saleId);
 
+    Optional<Debt> findByPurchaseId(Long purchaseId);
+
     @Query("SELECT d FROM Debt d " +
            "LEFT JOIN FETCH d.purchase p " +
            "LEFT JOIN FETCH p.supplier " +

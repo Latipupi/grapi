@@ -419,11 +419,12 @@ public class PurchasingService {
 
             if (isNew) {
                 importedCount++;
-                if (recordDebt && "HUTANG".equalsIgnoreCase(saved.getPaymentMethod())) {
-                    debtService.createDebtFromPurchase(saved);
-                }
             } else {
                 updatedCount++;
+            }
+
+            if (recordDebt && "HUTANG".equalsIgnoreCase(saved.getPaymentMethod())) {
+                debtService.createDebtFromPurchase(saved);
             }
         }
 

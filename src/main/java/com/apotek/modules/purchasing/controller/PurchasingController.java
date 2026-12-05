@@ -51,7 +51,7 @@ public class PurchasingController {
     public java.util.Map<String, Object> bulkImport(
             @RequestBody List<com.apotek.modules.purchasing.dto.PurchaseImportDTO> dtos,
             @RequestParam Long branchId,
-            @RequestParam(defaultValue = "false") boolean recordDebt) {
+            @RequestParam(defaultValue = "true") boolean recordDebt) {
         return purchasingService.bulkImportPurchases(dtos, branchId, recordDebt);
     }
 }

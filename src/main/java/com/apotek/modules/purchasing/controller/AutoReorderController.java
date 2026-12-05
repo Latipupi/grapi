@@ -43,49 +43,97 @@ public class AutoReorderController {
     private final PurchasingService purchasingService;
 
     @GetMapping("/recommendations")
-    public ResponseEntity<List<SupplierGroupDto>> getRecommendations() {
+    public ResponseEntity<List<SupplierGroupDto>> getRecommendations(
+            @RequestParam(required = false) Long branchId) {
         String tenantId = TenantContext.getCurrentTenant();
+        if (branchId != null && branchId <= 0) {
+            branchId = null;
+        }
         
-        // 1. Fetch sales details in last 30 days to calculate average daily sales (sales velocity)
-        LocalDateTime start30DaysAgo = LocalDateTime.now().minusDays(30);
+        // 1. Fetch COMPLETED sales details in last 30 days using actual saleDate
         LocalDateTime now = LocalDateTime.now();
-        List<SaleDetail> sales30Days = saleDetailRepository.findBySaleTenantIdAndCreatedAtBetween(tenantId, start30DaysAgo, now);
+        LocalDateTime start30DaysAgo = now.minusDays(30);
+        List<SaleDetail> sales30Days = saleDetailRepository.findCompletedByTenantAndBranchAndSaleDateBetween(
+                tenantId, branchId, start30DaysAgo, now
+        );
 
-        // Sum quantities sold per product
-        Map<Long, BigDecimal> productSalesSum = new HashMap<>();
+        // Sum base-unit quantities sold per (branchId, productId) and track earliest sale date per branch
+        Map<String, BigDecimal> branchProductSalesSum = new HashMap<>();
+        Map<Long, LocalDate> earliestSaleDateByBranch = new HashMap<>();
+
         for (SaleDetail detail : sales30Days) {
+            if (detail.getSale() == null || detail.getSale().getBranch() == null) continue;
+            Long saleBranchId = detail.getSale().getBranch().getId();
+            LocalDate saleDate = detail.getSale().getSaleDate() != null
+                    ? detail.getSale().getSaleDate().toLocalDate()
+                    : LocalDate.now();
+            earliestSaleDateByBranch.merge(saleBranchId, saleDate, (d1, d2) -> d1.isBefore(d2) ? d1 : d2);
+
             if (detail.getProduct() != null) {
                 Long productId = detail.getProduct().getId();
                 BigDecimal qty = detail.getQuantity() != null ? detail.getQuantity() : BigDecimal.ZERO;
-                productSalesSum.put(productId, productSalesSum.getOrDefault(productId, BigDecimal.ZERO).add(qty));
+                BigDecimal conv = BigDecimal.valueOf(
+                        detail.getConversionFactor() != null && detail.getConversionFactor() > 0
+                                ? detail.getConversionFactor()
+                                : 1
+                );
+                BigDecimal baseQty = qty.multiply(conv);
+                String key = saleBranchId + "_" + productId;
+                branchProductSalesSum.put(key, branchProductSalesSum.getOrDefault(key, BigDecimal.ZERO).add(baseQty));
             } else if (Boolean.TRUE.equals(detail.getIsCompound()) && detail.getIngredients() != null) {
                 for (com.apotek.modules.sales.model.SaleDetailIngredient ing : detail.getIngredients()) {
                     if (ing.getProduct() != null) {
                         Long productId = ing.getProduct().getId();
                         BigDecimal qty = ing.getQuantity() != null ? ing.getQuantity() : BigDecimal.ZERO;
-                        productSalesSum.put(productId, productSalesSum.getOrDefault(productId, BigDecimal.ZERO).add(qty));
+                        String key = saleBranchId + "_" + productId;
+                        branchProductSalesSum.put(key, branchProductSalesSum.getOrDefault(key, BigDecimal.ZERO).add(qty));
                     }
                 }
             }
         }
 
-        // 2. Fetch all inventory items (automatically filtered by tenantId via Hibernate Filter)
-        List<Inventory> inventories = inventoryRepository.findAll();
+        // Preload batches once for fast lookup of latest purchase price and fallback supplier/PBF
+        List<InventoryBatch> allBatches = inventoryBatchRepository.findAll();
+        Map<Long, InventoryBatch> latestBatchByProduct = new HashMap<>();
+        for (InventoryBatch b : allBatches) {
+            if (b.getProduct() == null) continue;
+            Long pid = b.getProduct().getId();
+            InventoryBatch current = latestBatchByProduct.get(pid);
+            if (current == null || (b.getId() != null && current.getId() != null && b.getId() > current.getId())) {
+                latestBatchByProduct.put(pid, b);
+            }
+        }
+
+        // 2. Fetch inventory items (optionally filtered by branchId)
+        List<Inventory> inventories = (branchId != null)
+                ? inventoryRepository.findByBranchId(branchId)
+                : inventoryRepository.findAll();
         
         // Map to hold recommendations grouped by Supplier
         Map<Supplier, List<ReorderItemDto>> groupedRecommendations = new HashMap<>();
         List<ReorderItemDto> unmappedSupplierItems = new ArrayList<>();
+        LocalDate today = LocalDate.now();
 
         for (Inventory item : inventories) {
             Product product = item.getProduct();
-            if (product == null) continue;
+            if (product == null || !product.isActive() || item.getBranch() == null) continue;
 
+            Long itemBranchId = item.getBranch().getId();
             BigDecimal currentStock = item.getStockQuantity() != null ? item.getStockQuantity() : BigDecimal.ZERO;
             BigDecimal minimumStock = item.getMinimumStock() != null ? item.getMinimumStock() : new BigDecimal("10.0");
 
-            // Calculate sales velocity (avg daily sales)
-            BigDecimal totalSales30Days = productSalesSum.getOrDefault(product.getId(), BigDecimal.ZERO);
-            BigDecimal avgDailySales = totalSales30Days.divide(new BigDecimal("30"), 2, RoundingMode.HALF_UP);
+            // Calculate actual active period days for this branch (clamped 1..30 days)
+            LocalDate earliestDate = earliestSaleDateByBranch.get(itemBranchId);
+            long effectiveDays = 30L;
+            if (earliestDate != null) {
+                long span = java.time.temporal.ChronoUnit.DAYS.between(earliestDate, today) + 1;
+                effectiveDays = Math.max(1L, Math.min(30L, span));
+            }
+
+            // Calculate sales velocity (avg daily sales in base units)
+            String key = itemBranchId + "_" + product.getId();
+            BigDecimal totalSalesPeriod = branchProductSalesSum.getOrDefault(key, BigDecimal.ZERO);
+            BigDecimal avgDailySales = totalSalesPeriod.divide(BigDecimal.valueOf(effectiveDays), 2, RoundingMode.HALF_UP);
 
             // Reorder Point (ROP) = (avgDailySales * 3 days lead time) + minimumStock
             BigDecimal leadTimeDays = new BigDecimal("3");
@@ -97,10 +145,12 @@ public class AutoReorderController {
                 dto.setProductId(product.getId());
                 dto.setProductName(product.getName());
                 dto.setSku(product.getSku());
-                dto.setBranchId(item.getBranch().getId());
+                dto.setBranchId(itemBranchId);
                 dto.setBranchName(item.getBranch().getName());
                 dto.setCurrentStock(currentStock);
                 dto.setMinimumStock(minimumStock);
+                dto.setTotalSoldPeriod(totalSalesPeriod.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros());
+                dto.setPeriodDays((int) effectiveDays);
                 dto.setAvgDailySales(avgDailySales);
                 dto.setReorderPoint(reorderPoint);
 
@@ -115,15 +165,25 @@ public class AutoReorderController {
                 // Round up suggested quantity to whole number
                 dto.setSuggestedQuantity(suggestedQty.setScale(0, RoundingMode.CEILING));
 
-                // Fetch latest purchase price from existing batches with smart fallback
-                BigDecimal lastPurchasePrice = getLatestPurchasePrice(product);
+                // Fetch latest purchase price from latest batch or product master
+                InventoryBatch latestBatch = latestBatchByProduct.get(product.getId());
+                BigDecimal lastPurchasePrice = resolveLatestPurchasePrice(product, latestBatch);
                 dto.setLastPurchasePrice(lastPurchasePrice);
                 dto.setSellingPrice(product.getSellingPrice() != null ? product.getSellingPrice() : BigDecimal.ZERO);
 
+                // Auto-link to PBF/Supplier: prioritize product.supplier, fallback to latest purchased batch's supplier
                 Supplier supplier = product.getSupplier();
+                if (supplier == null && latestBatch != null && latestBatch.getSupplier() != null) {
+                    supplier = latestBatch.getSupplier();
+                }
+
                 if (supplier != null) {
+                    dto.setSupplierId(supplier.getId());
+                    dto.setSupplierName(supplier.getName());
                     groupedRecommendations.computeIfAbsent(supplier, k -> new ArrayList<>()).add(dto);
                 } else {
+                    dto.setSupplierId(0L);
+                    dto.setSupplierName("Belum Ada Supplier");
                     unmappedSupplierItems.add(dto);
                 }
             }
@@ -232,23 +292,41 @@ public class AutoReorderController {
         return ResponseEntity.ok(response);
     }
 
-    private BigDecimal getLatestPurchasePrice(Product product) {
-        // Query historical price
-        BigDecimal historicalPrice = inventoryBatchRepository.findAll().stream()
-                .filter(b -> b.getProduct() != null && b.getProduct().getId().equals(product.getId()) && b.getPurchasePrice() != null)
-                .sorted((b1, b2) -> b2.getId().compareTo(b1.getId()))
-                .map(InventoryBatch::getPurchasePrice)
-                .findFirst()
-                .orElse(BigDecimal.ZERO);
-                
-        // Fallback: If no historical price is found, use 80% of selling price as estimate cost
-        if (historicalPrice.compareTo(BigDecimal.ZERO) <= 0) {
-            BigDecimal sellingPrice = product.getSellingPrice();
-            if (sellingPrice != null && sellingPrice.compareTo(BigDecimal.ZERO) > 0) {
-                return sellingPrice.multiply(new BigDecimal("0.8")).setScale(0, RoundingMode.HALF_UP);
-            }
+    @PatchMapping("/link-supplier")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> linkProductSupplier(@RequestBody Map<String, Long> payload) {
+        Long productId = payload.get("productId");
+        Long supplierId = payload.get("supplierId");
+        if (productId == null || supplierId == null) {
+            return ResponseEntity.badRequest().body(Map.of("message", "productId dan supplierId wajib diisi"));
         }
-        return historicalPrice;
+        Product product = productRepository.findById(productId)
+                .orElseThrow(() -> new IllegalArgumentException("Produk tidak ditemukan"));
+        Supplier supplier = supplierRepository.findById(supplierId)
+                .orElseThrow(() -> new IllegalArgumentException("Supplier/PBF tidak ditemukan"));
+
+        product.setSupplier(supplier);
+        productRepository.save(product);
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "productId", product.getId(),
+                "supplierId", supplier.getId(),
+                "supplierName", supplier.getName()
+        ));
+    }
+
+    private BigDecimal resolveLatestPurchasePrice(Product product, InventoryBatch latestBatch) {
+        if (latestBatch != null && latestBatch.getPurchasePrice() != null && latestBatch.getPurchasePrice().compareTo(BigDecimal.ZERO) > 0) {
+            return latestBatch.getPurchasePrice();
+        }
+        if (product.getPurchasePrice() != null && product.getPurchasePrice().compareTo(BigDecimal.ZERO) > 0) {
+            return product.getPurchasePrice();
+        }
+        BigDecimal sellingPrice = product.getSellingPrice();
+        if (sellingPrice != null && sellingPrice.compareTo(BigDecimal.ZERO) > 0) {
+            return sellingPrice.multiply(new BigDecimal("0.8")).setScale(0, RoundingMode.HALF_UP);
+        }
+        return BigDecimal.ZERO;
     }
 
     @Data
@@ -266,8 +344,12 @@ public class AutoReorderController {
         private String sku;
         private Long branchId;
         private String branchName;
+        private Long supplierId;
+        private String supplierName;
         private BigDecimal currentStock;
         private BigDecimal minimumStock;
+        private BigDecimal totalSoldPeriod;
+        private Integer periodDays;
         private BigDecimal avgDailySales;
         private BigDecimal reorderPoint;
         private BigDecimal suggestedQuantity;

@@ -19,7 +19,10 @@ import {
   Store,
   Upload,
   Download,
-  FileSpreadsheet
+  FileSpreadsheet,
+  ExternalLink,
+  MessageCircle,
+  Link2
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -82,8 +85,12 @@ interface ReorderItem {
   sku: string;
   branchId: number;
   branchName: string;
+  supplierId?: number;
+  supplierName?: string;
   currentStock: number;
   minimumStock: number;
+  totalSoldPeriod?: number;
+  periodDays?: number;
   avgDailySales: number;
   reorderPoint: number;
   suggestedQuantity: number;
@@ -111,7 +118,7 @@ const PurchasesPage: React.FC = () => {
   // Import states
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [importBranchId, setImportBranchId] = useState<string>('');
-  const [recordDebtOnImport, setRecordDebtOnImport] = useState<boolean>(false);
+  const [recordDebtOnImport, setRecordDebtOnImport] = useState<boolean>(true);
   const [parsedImportRows, setParsedImportRows] = useState<ParsedPurchaseImportRow[]>([]);
   const [importFileName, setImportFileName] = useState<string>('');
   const importFileInputRef = useRef<HTMLInputElement>(null);
@@ -129,6 +136,10 @@ const PurchasesPage: React.FC = () => {
   // Reorder states
   const [isReorderOpen, setIsReorderOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [generatingSupplierId, setGeneratingSupplierId] = useState<number | null>(null);
+  const [linkingProductId, setLinkingProductId] = useState<number | null>(null);
+  const [reorderSearch, setReorderSearch] = useState('');
+  const [reorderSupplierFilter, setReorderSupplierFilter] = useState<string>('');
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [localGroups, setLocalGroups] = useState<SupplierGroup[]>([]);
@@ -141,6 +152,15 @@ const PurchasesPage: React.FC = () => {
     },
   });
 
+  const { data: suppliersList } = useQuery<any[]>({
+    queryKey: ['suppliers'],
+    queryFn: async () => {
+      const res = await api.get('/suppliers');
+      return res.data;
+    },
+    enabled: isReorderOpen,
+  });
+
   const { data: purchases, isLoading } = useQuery<Purchase[]>({
     queryKey: ['purchases', selectedBranchId],
     queryFn: async () => {
@@ -151,9 +171,10 @@ const PurchasesPage: React.FC = () => {
   });
 
   const { data: recommendations, isLoading: isRecLoading } = useQuery<SupplierGroup[]>({
-    queryKey: ['reorder-recommendations'],
+    queryKey: ['reorder-recommendations', selectedBranchId],
     queryFn: async () => {
-      const res = await api.get('/purchasing/auto-reorder/recommendations');
+      const params = selectedBranchId ? { branchId: selectedBranchId } : {};
+      const res = await api.get('/purchasing/auto-reorder/recommendations', { params });
       return res.data;
     },
     enabled: isReorderOpen, // Only fetch when modal is open
@@ -166,14 +187,14 @@ const PurchasesPage: React.FC = () => {
     }
   }, [recommendations]);
 
-  const handleItemChange = (supplierId: number, productId: number, field: 'suggestedQuantity' | 'lastPurchasePrice', value: number) => {
+  const handleItemChange = (supplierId: number, productId: number, branchId: number, field: 'suggestedQuantity' | 'lastPurchasePrice', value: number) => {
     setLocalGroups(prevGroups => 
       prevGroups.map(group => {
         if (group.supplierId !== supplierId) return group;
         return {
           ...group,
           items: group.items.map(item => {
-            if (item.productId !== productId) return item;
+            if (item.productId !== productId || item.branchId !== branchId) return item;
             return {
               ...item,
               [field]: value
@@ -183,6 +204,123 @@ const PurchasesPage: React.FC = () => {
       })
     );
   };
+
+  const handleLinkProductSupplier = async (oldSupplierId: number, item: ReorderItem, newSupplierIdStr: string) => {
+    const newSupplierId = parseInt(newSupplierIdStr, 10);
+    if (!newSupplierId || newSupplierId === oldSupplierId) return;
+    const targetSup = suppliersList?.find((s: any) => s.id === newSupplierId);
+    if (!targetSup) return;
+
+    setLinkingProductId(item.productId);
+    try {
+      await api.patch('/purchasing/auto-reorder/link-supplier', {
+        productId: item.productId,
+        supplierId: newSupplierId,
+      });
+
+      // Move all items of this productId into the target PBF group locally
+      setLocalGroups((prev) => {
+        const movedItems: ReorderItem[] = [];
+        const cleaned = prev
+          .map((g) => {
+            if (g.supplierId === oldSupplierId) {
+              const keep: ReorderItem[] = [];
+              g.items.forEach((it) => {
+                if (it.productId === item.productId) {
+                  movedItems.push({ ...it, supplierId: targetSup.id, supplierName: targetSup.name });
+                } else {
+                  keep.push(it);
+                }
+              });
+              return { ...g, items: keep };
+            }
+            return g;
+          })
+          .filter((g) => g.items.length > 0);
+
+        const existingTarget = cleaned.find((g) => g.supplierId === targetSup.id);
+        if (existingTarget) {
+          existingTarget.items = [...existingTarget.items, ...movedItems];
+          return [...cleaned];
+        }
+        return [
+          ...cleaned,
+          {
+            supplierId: targetSup.id,
+            supplierName: targetSup.name,
+            supplierPhone: targetSup.phone || '',
+            items: movedItems,
+          },
+        ].sort((a, b) => a.supplierName.localeCompare(b.supplierName));
+      });
+
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+      toast.success(`${item.productName} berhasil di-link ke PBF ${targetSup.name}!`);
+    } catch (err: any) {
+      toast.error('Gagal menghubungkan PBF: ' + (err?.response?.data?.message || err.message));
+    } finally {
+      setLinkingProductId(null);
+    }
+  };
+
+  const handleGenerateSingleSupplierPO = async (group: SupplierGroup) => {
+    if (!group || group.supplierId <= 0 || group.items.length === 0) return;
+    setGeneratingSupplierId(group.supplierId);
+    setErrorMsg('');
+    try {
+      const res = await api.post('/purchasing/auto-reorder/generate-pos', [group]);
+      queryClient.invalidateQueries({ queryKey: ['purchases'] });
+      queryClient.invalidateQueries({ queryKey: ['draft-purchases'] });
+      const ids: number[] = res.data?.generatedPoIds || [];
+      toast.success(`Draf PO untuk ${group.supplierName} berhasil dibuat!`);
+      setIsReorderOpen(false);
+      if (ids.length > 0) {
+        navigate(`/dashboard/purchasing/${ids[0]}`);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.message || 'Gagal membuat draf PO untuk PBF ini.');
+    } finally {
+      setGeneratingSupplierId(null);
+    }
+  };
+
+  const openWhatsAppPbf = (group: SupplierGroup) => {
+    const rawPhone = (group.supplierPhone || '').replace(/[^0-9]/g, '');
+    if (!rawPhone) {
+      toast.error('Nomor telepon/WA PBF belum diisi di Master Supplier.');
+      return;
+    }
+    const phone = rawPhone.startsWith('0') ? '62' + rawPhone.slice(1) : rawPhone;
+    const itemLines = group.items
+      .map((it, idx) => `${idx + 1}. ${it.productName} (Qty: ${it.suggestedQuantity})`)
+      .join('\n');
+    const text = encodeURIComponent(
+      `Halo ${group.supplierName},\nKami ingin melakukan pemesanan obat berikut:\n${itemLines}\n\nMohon konfirmasi ketersediaan & harga terbaru. Terima kasih.`
+    );
+    window.open(`https://wa.me/${phone}?text=${text}`, '_blank');
+  };
+
+  const filteredReorderGroups = useMemo(() => {
+    const q = reorderSearch.trim().toLowerCase();
+    return localGroups
+      .filter((g) => {
+        if (reorderSupplierFilter && String(g.supplierId) !== reorderSupplierFilter) return false;
+        return true;
+      })
+      .map((g) => {
+        if (!q) return g;
+        const supplierMatch = g.supplierName.toLowerCase().includes(q);
+        if (supplierMatch) return g;
+        const matchedItems = g.items.filter(
+          (it) =>
+            it.productName?.toLowerCase().includes(q) ||
+            it.sku?.toLowerCase().includes(q) ||
+            it.branchName?.toLowerCase().includes(q)
+        );
+        return { ...g, items: matchedItems };
+      })
+      .filter((g) => g.items.length > 0);
+  }, [localGroups, reorderSearch, reorderSupplierFilter]);
 
   const handleGeneratePOs = async () => {
     if (!localGroups || localGroups.length === 0) return;
@@ -777,26 +915,103 @@ const PurchasesPage: React.FC = () => {
               Tidak ada produk obat yang perlu dipesan ulang saat ini. Semua stok dalam kondisi aman!
             </div>
           ) : (
-            <div className="space-y-8">
-              {localGroups.map((group) => {
+            <div className="space-y-6">
+              {/* Search & Filter PBF di dalam Popup Auto-PO */}
+              <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center sticky top-0 z-10 bg-white py-1">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="Cari nama obat, SKU, PBF/supplier, atau cabang..."
+                    value={reorderSearch}
+                    onChange={(e) => setReorderSearch(e.target.value)}
+                    className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <select
+                  value={reorderSupplierFilter}
+                  onChange={(e) => setReorderSupplierFilter(e.target.value)}
+                  className="h-10 sm:w-64 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                >
+                  <option value="">Semua PBF / Supplier ({localGroups.length})</option>
+                  {localGroups.map((g) => (
+                    <option key={g.supplierId} value={String(g.supplierId)}>
+                      {g.supplierName} ({g.items.length} item)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {filteredReorderGroups.length === 0 ? (
+                <div className="text-center py-12 text-slate-400 italic text-sm">
+                  Tidak ada obat/PBF yang cocok dengan pencarian "{reorderSearch}".
+                </div>
+              ) : filteredReorderGroups.map((group) => {
                 const isUnmapped = group.supplierId === 0;
                 
                 return (
                   <div key={group.supplierId} className="border border-slate-100 rounded-2xl overflow-hidden shadow-sm">
                     {/* Supplier Header */}
-                    <div className="bg-slate-50 px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
-                        <Truck className="w-5 h-5 text-emerald-600" />
-                        <h3 className="font-bold text-slate-800">{group.supplierName}</h3>
+                    <div className="bg-slate-50 px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Truck className="w-5 h-5 text-emerald-600 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="font-bold text-slate-800 truncate">{group.supplierName}</h3>
+                            {!isUnmapped && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsReorderOpen(false);
+                                  navigate('/dashboard/master/suppliers');
+                                }}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 hover:underline"
+                                title="Buka Master PBF / Supplier"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                Master PBF
+                              </button>
+                            )}
+                          </div>
+                          {group.supplierPhone && (
+                            <span className="text-[11px] font-medium text-slate-400">Telp/WA: {group.supplierPhone}</span>
+                          )}
+                        </div>
                       </div>
-                      {group.supplierPhone && (
-                        <span className="text-xs font-semibold text-slate-400">Telp: {group.supplierPhone}</span>
-                      )}
-                      {isUnmapped && (
-                        <span className="px-2.5 py-0.5 text-[10px] font-bold text-amber-600 bg-amber-50 rounded-full border border-amber-100">
-                          PERLU MAPPING
-                        </span>
-                      )}
+
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {isUnmapped ? (
+                          <span className="px-2.5 py-1 text-[10px] font-bold text-amber-700 bg-amber-50 rounded-full border border-amber-200">
+                            PILIH PBF DI KOLOM SUPPLIER AGAR BISA DIBUAT PO
+                          </span>
+                        ) : (
+                          <>
+                            {group.supplierPhone && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-8 text-xs border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                                onClick={() => openWhatsAppPbf(group)}
+                              >
+                                <MessageCircle className="w-3.5 h-3.5 mr-1" />
+                                WA PBF
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                              disabled={generatingSupplierId === group.supplierId}
+                              onClick={() => handleGenerateSingleSupplierPO(group)}
+                            >
+                              <Sparkles className="w-3.5 h-3.5 mr-1" />
+                              {generatingSupplierId === group.supplierId ? 'Membuat...' : 'Buat PO PBF Ini'}
+                            </Button>
+                          </>
+                        )}
+                      </div>
                     </div>
 
                     {/* Table of items */}
@@ -805,11 +1020,12 @@ const PurchasesPage: React.FC = () => {
                         <TableHeader>
                           <TableRow className="bg-white hover:bg-white">
                             <TableHead className="font-bold text-xs">Nama Obat</TableHead>
+                            <TableHead className="font-bold text-xs">Link PBF / Supplier</TableHead>
                             <TableHead className="font-bold text-xs text-center">Stok Saat Ini</TableHead>
-                            <TableHead className="font-bold text-xs text-center">Safety Stock (Min)</TableHead>
+                            <TableHead className="font-bold text-xs text-center">Safety Stock</TableHead>
                             <TableHead className="font-bold text-xs text-center">Avg Jual/Hari</TableHead>
                             <TableHead className="font-bold text-xs text-center">Ambang ROP</TableHead>
-                            <TableHead className="font-bold text-xs text-center w-24">Jumlah Disarankan</TableHead>
+                            <TableHead className="font-bold text-xs text-center w-24">Jml Pesan</TableHead>
                             <TableHead className="font-bold text-xs text-right w-36">Est. Harga Beli</TableHead>
                             <TableHead className="font-bold text-xs text-right w-36">Est. Subtotal</TableHead>
                           </TableRow>
@@ -818,22 +1034,51 @@ const PurchasesPage: React.FC = () => {
                           {group.items.map((item) => {
                             const estSubtotal = item.suggestedQuantity * item.lastPurchasePrice;
                             return (
-                              <TableRow key={item.productId} className="hover:bg-slate-50/50">
+                              <TableRow key={`${item.productId}-${item.branchId}`} className="hover:bg-slate-50/50">
                                 <TableCell className="text-left font-semibold text-slate-700">
                                   <div>
                                     <p className="text-sm">{item.productName}</p>
-                                    <p className="text-[10px] text-slate-400 font-medium">SKU: {item.sku || '-'}</p>
+                                    <p className="text-[10px] text-slate-400 font-medium">
+                                      SKU: {item.sku || '-'} · {item.branchName}
+                                    </p>
+                                  </div>
+                                </TableCell>
+                                <TableCell>
+                                  <div className="flex items-center gap-1">
+                                    <Link2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                    <select
+                                      value={group.supplierId > 0 ? String(group.supplierId) : ''}
+                                      disabled={linkingProductId === item.productId}
+                                      onChange={(e) => handleLinkProductSupplier(group.supplierId, item, e.target.value)}
+                                      className="h-8 max-w-[165px] rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                                    >
+                                      <option value="">-- Pilih PBF --</option>
+                                      {suppliersList?.map((sup: any) => (
+                                        <option key={sup.id} value={String(sup.id)}>
+                                          {sup.name}
+                                        </option>
+                                      ))}
+                                    </select>
                                   </div>
                                 </TableCell>
                                 <TableCell className="text-center font-bold text-slate-700">{item.currentStock}</TableCell>
                                 <TableCell className="text-center text-slate-500 font-medium">{item.minimumStock}</TableCell>
-                                <TableCell className="text-center text-slate-500 font-medium">{item.avgDailySales}</TableCell>
+                                <TableCell className="text-center">
+                                  <div className="flex flex-col items-center">
+                                    <span className="font-bold text-slate-700">{item.avgDailySales}</span>
+                                    {item.periodDays ? (
+                                      <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                                        ({item.totalSoldPeriod ?? 0} / {item.periodDays} hr)
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                </TableCell>
                                 <TableCell className="text-center text-rose-500 font-bold">{item.reorderPoint}</TableCell>
                                 <TableCell className="text-center">
                                   <input
                                     type="number"
                                     value={item.suggestedQuantity}
-                                    onChange={(e) => handleItemChange(group.supplierId, item.productId, 'suggestedQuantity', parseFloat(e.target.value) || 0)}
+                                    onChange={(e) => handleItemChange(group.supplierId, item.productId, item.branchId, 'suggestedQuantity', parseFloat(e.target.value) || 0)}
                                     className="w-20 px-2 py-1 text-center font-bold rounded-lg border border-slate-200 focus:ring-2 focus:ring-emerald-500 focus:outline-none text-xs"
                                   />
                                 </TableCell>
@@ -843,7 +1088,7 @@ const PurchasesPage: React.FC = () => {
                                     <input
                                       type="number"
                                       value={item.lastPurchasePrice}
-                                      onChange={(e) => handleItemChange(group.supplierId, item.productId, 'lastPurchasePrice', parseFloat(e.target.value) || 0)}
+                                      onChange={(e) => handleItemChange(group.supplierId, item.productId, item.branchId, 'lastPurchasePrice', parseFloat(e.target.value) || 0)}
                                       className="w-24 px-2 py-1 text-right font-bold rounded-lg border border-slate-200 focus:ring-2 focus:ring-emerald-500 focus:outline-none text-xs font-mono"
                                     />
                                   </div>

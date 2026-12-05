@@ -63,19 +63,25 @@ public class DebtService {
         if (!"HUTANG".equalsIgnoreCase(purchase.getPaymentMethod())) {
             return;
         }
+        if (purchase.getId() != null && debtRepository.findByPurchaseId(purchase.getId()).isPresent()) {
+            return;
+        }
         String suppName = (purchase.getSupplier() != null && purchase.getSupplier().getName() != null)
                 ? purchase.getSupplier().getName()
                 : "Supplier";
         String refNum = (purchase.getInvoiceNumber() != null && !purchase.getInvoiceNumber().isBlank())
                 ? purchase.getInvoiceNumber()
                 : "#PUR-" + purchase.getId();
+        LocalDate dueDate = purchase.getDueDate() != null
+                ? purchase.getDueDate()
+                : LocalDate.now().plusDays(30);
         Debt debt = Debt.builder()
                 .type("HUTANG_PEMBELIAN")
                 .purchase(purchase)
                 .branch(purchase.getBranch())
                 .referenceNumber(refNum)
                 .partyName(suppName)
-                .dueDate(LocalDate.now().plusDays(30)) // Default 30 days due date
+                .dueDate(dueDate)
                 .totalAmount(purchase.getTotalAmount())
                 .paidAmount(BigDecimal.ZERO)
                 .status("UNPAID")
