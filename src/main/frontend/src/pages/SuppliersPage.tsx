@@ -15,10 +15,12 @@ import { Dialog } from '../components/ui/Dialog';
 
 const supplierSchema = z.object({
   name: z.string().min(3, 'Nama minimal 3 karakter'),
+  code: z.string().optional(),
   address: z.string().optional(),
   phone: z.string().optional(),
   email: z.string().email('Email tidak valid').optional().or(z.literal('')),
   pic: z.string().optional(),
+  expiryReturnMonths: z.coerce.number().min(1, 'Minimal 1 bulan').max(36, 'Maksimal 36 bulan').default(3),
   active: z.boolean().default(true),
 });
 
@@ -27,10 +29,12 @@ type SupplierFormValues = z.infer<typeof supplierSchema>;
 interface Supplier {
   id: number;
   name: string;
+  code?: string;
   address: string;
   phone: string;
   email: string;
   pic: string;
+  expiryReturnMonths?: number;
   active: boolean;
 }
 
@@ -52,6 +56,7 @@ const SuppliersPage: React.FC = () => {
     resolver: zodResolver(supplierSchema),
     defaultValues: {
       active: true,
+      expiryReturnMonths: 3,
     }
   });
 
@@ -100,20 +105,24 @@ const SuppliersPage: React.FC = () => {
       setSelectedSupplier(supplier);
       reset({
         name: supplier.name,
+        code: supplier.code || '',
         address: supplier.address,
         phone: supplier.phone,
         email: supplier.email,
         pic: supplier.pic,
+        expiryReturnMonths: supplier.expiryReturnMonths ?? 3,
         active: supplier.active,
       });
     } else {
       setSelectedSupplier(null);
       reset({
         name: '',
+        code: '',
         address: '',
         phone: '',
         email: '',
         pic: '',
+        expiryReturnMonths: 3,
         active: true,
       });
     }
@@ -180,9 +189,10 @@ const SuppliersPage: React.FC = () => {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Supplier</TableHead>
+                <TableHead>Supplier / PBF</TableHead>
                 <TableHead>Kontak</TableHead>
                 <TableHead>PIC</TableHead>
+                <TableHead>Batas Retur ED</TableHead>
                 <TableHead>Alamat</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Aksi</TableHead>
@@ -191,13 +201,13 @@ const SuppliersPage: React.FC = () => {
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="h-32 text-center text-slate-400">
+                  <TableCell colSpan={7} className="h-32 text-center text-slate-400">
                     Memuat data...
                   </TableCell>
                 </TableRow>
               ) : filtered?.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="h-32 text-center text-slate-400">
+                  <TableCell colSpan={7} className="h-32 text-center text-slate-400">
                     Tidak ada data ditemukan.
                   </TableCell>
                 </TableRow>
@@ -217,6 +227,9 @@ const SuppliersPage: React.FC = () => {
                         </div>
                         <div className="min-w-0">
                           <p className="font-medium text-slate-800 truncate">{supplier.name}</p>
+                          {supplier.code && (
+                            <p className="text-[11px] font-mono text-slate-400">{supplier.code}</p>
+                          )}
                         </div>
                       </div>
                     </TableCell>
@@ -239,6 +252,11 @@ const SuppliersPage: React.FC = () => {
                         <User className="w-3.5 h-3.5 text-slate-400" />
                         {supplier.pic || '-'}
                       </div>
+                    </TableCell>
+                    <TableCell>
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
+                        H-{supplier.expiryReturnMonths ?? 3} Bulan
+                      </span>
                     </TableCell>
                     <TableCell className="max-w-[200px]">
                       <p className="text-sm text-slate-500 truncate">{supplier.address || '-'}</p>
@@ -313,14 +331,41 @@ const SuppliersPage: React.FC = () => {
         }
       >
         <form className="space-y-4">
-          <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-700">Nama Supplier</label>
-            <Input 
-              {...register('name')}
-              placeholder="Contoh: PT. Kimia Farma Trading"
-              className={errors.name ? 'border-red-500' : ''}
-            />
-            {errors.name && <p className="text-xs text-red-500">{errors.name.message}</p>}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="sm:col-span-2 space-y-2">
+              <label className="text-sm font-medium text-slate-700">Nama Supplier / PBF</label>
+              <Input 
+                {...register('name')}
+                placeholder="Contoh: PT. Kimia Farma Trading"
+                className={errors.name ? 'border-red-500' : ''}
+              />
+              {errors.name && <p className="text-xs text-red-500">{errors.name.message}</p>}
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-slate-700">Kode Supplier</label>
+              <Input 
+                {...register('code')}
+                placeholder="SPL001"
+                className="font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl space-y-2">
+            <label className="text-sm font-semibold text-amber-900">Ketentuan Retur Expired PBF (Bulan Sebelum ED)</label>
+            <div className="flex items-center gap-3">
+              <Input 
+                type="number"
+                min={1}
+                max={36}
+                {...register('expiryReturnMonths', { valueAsNumber: true })}
+                className="w-28 bg-white font-mono"
+              />
+              <span className="text-xs text-amber-800">
+                bulan sebelum tanggal kadaluarsa (notifikasi peringatan otomatis muncul saat masuk rentang ini).
+              </span>
+            </div>
+            {errors.expiryReturnMonths && <p className="text-xs text-red-500">{errors.expiryReturnMonths.message}</p>}
           </div>
 
           <div className="grid grid-cols-2 gap-4">

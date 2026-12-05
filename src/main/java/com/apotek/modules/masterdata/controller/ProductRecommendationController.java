@@ -86,11 +86,12 @@ public class ProductRecommendationController {
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAnyRole('ADMIN', 'OWNER', 'STAFF')")
     public ResponseEntity<?> delete(@PathVariable Long id) {
-        if (!recommendationRepository.existsById(id)) {
-            return ResponseEntity.notFound().build();
-        }
-        recommendationRepository.deleteById(id);
-        return ResponseEntity.ok(Map.of("message", "Rekomendasi produk berhasil dihapus."));
+        return recommendationRepository.findById(id)
+                .map(rec -> {
+                    recommendationRepository.delete(rec);
+                    return ResponseEntity.ok(Map.of("message", "Rekomendasi produk berhasil dihapus."));
+                })
+                .orElse(ResponseEntity.notFound().build());
     }
 
     @GetMapping("/pos-suggestions")

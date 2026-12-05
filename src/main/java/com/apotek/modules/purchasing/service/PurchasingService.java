@@ -1,9 +1,11 @@
 package com.apotek.modules.purchasing.service;
+import com.apotek.modules.purchasing.dto.PurchaseImportDTO;
 import com.apotek.modules.purchasing.model.*;
 import com.apotek.modules.purchasing.repository.*;
 
 import com.apotek.modules.inventory.service.InventoryService;
 import com.apotek.modules.debt.service.DebtService;
+import com.apotek.modules.masterdata.model.Branch;
 import com.apotek.modules.masterdata.model.Product;
 import com.apotek.modules.masterdata.model.Supplier;
 import com.apotek.modules.masterdata.repository.BranchRepository;
@@ -34,6 +36,13 @@ public class PurchasingService {
 
     public List<Purchase> getByBranch(Long branchId) {
         return purchaseRepository.findByBranchIdOrderByPurchaseDateDesc(branchId);
+    }
+
+    public List<Purchase> getDrafts(Long branchId) {
+        if (branchId != null) {
+            return purchaseRepository.findByBranchIdAndStatusOrderByPurchaseDateDesc(branchId, "DRAFT");
+        }
+        return purchaseRepository.findByStatusOrderByPurchaseDateDesc("DRAFT");
     }
 
     public Purchase getById(Long id) {
@@ -87,15 +96,50 @@ public class PurchasingService {
         if (receiveData.getDiscountAmount() != null) {
             existing.setDiscountAmount(receiveData.getDiscountAmount());
         }
+        if (receiveData.getDueDate() != null) {
+            existing.setDueDate(receiveData.getDueDate());
+        }
+        if (receiveData.getTaxAmount() != null) {
+            existing.setTaxAmount(receiveData.getTaxAmount());
+        }
+        if (receiveData.getShippingCost() != null) {
+            existing.setShippingCost(receiveData.getShippingCost());
+        }
+        if (receiveData.getPaidAmount() != null) {
+            existing.setPaidAmount(receiveData.getPaidAmount());
+        }
+        if (receiveData.getChangeAmount() != null) {
+            existing.setChangeAmount(receiveData.getChangeAmount());
+        }
+        if (receiveData.getPurchaseTime() != null && !receiveData.getPurchaseTime().isBlank()) {
+            existing.setPurchaseTime(receiveData.getPurchaseTime());
+        } else if (existing.getPurchaseTime() == null || existing.getPurchaseTime().isBlank()) {
+            existing.setPurchaseTime(java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")));
+        }
+        if (receiveData.getOperatorName() != null && !receiveData.getOperatorName().isBlank()) {
+            existing.setOperatorName(receiveData.getOperatorName());
+        }
 
         // Update details with confirmed quantities, unit prices, discounts, batch numbers, and expiry dates
-        if (receiveData.getDetails() != null) {
+        if (receiveData.getDetails() != null && !receiveData.getDetails().isEmpty()) {
+            java.util.List<PurchaseDetail> updatedDetails = new java.util.ArrayList<>();
             for (PurchaseDetail receivedDetail : receiveData.getDetails()) {
                 PurchaseDetail existingDetail = existing.getDetails().stream()
-                        .filter(d -> (receivedDetail.getId() != null && d.getId().equals(receivedDetail.getId())) || 
-                                     (receivedDetail.getProduct() != null && d.getProduct().getId().equals(receivedDetail.getProduct().getId())))
+                        .filter(d -> (receivedDetail.getId() != null && d.getId().equals(receivedDetail.getId())) ||
+                                     (receivedDetail.getProduct() != null && d.getProduct() != null && d.getProduct().getId().equals(receivedDetail.getProduct().getId())))
                         .findFirst()
-                        .orElseThrow(() -> new RuntimeException("Detail item tidak ditemukan"));
+                        .orElse(null);
+
+                if (existingDetail == null) {
+                    if (receivedDetail.getProduct() == null || receivedDetail.getProduct().getId() == null) {
+                        throw new RuntimeException("Produk pada detail item wajib diisi");
+                    }
+                    Product prod = productRepository.findById(receivedDetail.getProduct().getId())
+                            .orElseThrow(() -> new RuntimeException("Produk tidak ditemukan"));
+                    existingDetail = new PurchaseDetail();
+                    existingDetail.setPurchase(existing);
+                    existingDetail.setProduct(prod);
+                }
 
                 if (receivedDetail.getQuantity() != null) {
                     existingDetail.setQuantity(receivedDetail.getQuantity());
@@ -107,7 +151,17 @@ public class PurchasingService {
                 existingDetail.setDiscountAmount(receivedDetail.getDiscountAmount());
                 existingDetail.setBatchNumber(receivedDetail.getBatchNumber());
                 existingDetail.setExpiryDate(receivedDetail.getExpiryDate());
+                updatedDetails.add(existingDetail);
             }
+            existing.getDetails().clear();
+            existing.getDetails().addAll(updatedDetails);
+        }
+
+        if (receiveData.getOrderNumber() != null && !receiveData.getOrderNumber().trim().isEmpty()) {
+            existing.setOrderNumber(receiveData.getOrderNumber().trim());
+        } else if (existing.getOrderNumber() == null || existing.getOrderNumber().trim().isEmpty()) {
+            int year = existing.getPurchaseDate() != null ? existing.getPurchaseDate().getYear() : LocalDate.now().getYear();
+            existing.setOrderNumber(String.format("SP/%d/%04d", year, existing.getId()));
         }
 
         calculateAndNormalizePricing(existing);
@@ -187,11 +241,30 @@ public class PurchasingService {
             purchase.setDiscountAmount(BigDecimal.ZERO);
         }
 
-        BigDecimal finalTotal = sumItemsSubtotal.subtract(purchase.getDiscountAmount());
+        BigDecimal tax = purchase.getTaxAmount() != null ? purchase.getTaxAmount() : BigDecimal.ZERO;
+        BigDecimal shipping = purchase.getShippingCost() != null ? purchase.getShippingCost() : BigDecimal.ZERO;
+        purchase.setTaxAmount(tax);
+        purchase.setShippingCost(shipping);
+
+        BigDecimal finalTotal = sumItemsSubtotal
+                .subtract(purchase.getDiscountAmount())
+                .add(tax)
+                .add(shipping);
         if (finalTotal.compareTo(BigDecimal.ZERO) < 0) {
             finalTotal = BigDecimal.ZERO;
         }
         purchase.setTotalAmount(finalTotal);
+
+        if (purchase.getPaidAmount() != null && purchase.getPaidAmount().compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal change = purchase.getPaidAmount().subtract(finalTotal);
+            purchase.setChangeAmount(change.compareTo(BigDecimal.ZERO) > 0 ? change : BigDecimal.ZERO);
+        } else if (purchase.getChangeAmount() == null) {
+            purchase.setChangeAmount(BigDecimal.ZERO);
+        }
+
+        if (purchase.getPurchaseTime() == null || purchase.getPurchaseTime().isBlank()) {
+            purchase.setPurchaseTime(java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")));
+        }
     }
 
     @Transactional
@@ -221,7 +294,8 @@ public class PurchasingService {
                     detail.getExpiryDate(),
                     purchase.getInvoiceNumber() != null ? purchase.getInvoiceNumber() : "PO-" + purchase.getId(),
                     "Purchase from " + supplierName,
-                    effectivePurchasePrice
+                    effectivePurchasePrice,
+                    purchase.getSupplier()
             );
 
             // Synchronize master product reference purchase price with latest purchase price safely
@@ -232,5 +306,139 @@ public class PurchasingService {
                 });
             }
         }
+    }
+
+    @Transactional
+    public java.util.Map<String, Object> bulkImportPurchases(List<PurchaseImportDTO> dtos, Long branchId, boolean recordDebt) {
+        if (branchId == null) {
+            throw new IllegalArgumentException("Cabang wajib dipilih untuk import data pembelian.");
+        }
+        Branch branch = branchRepository.findById(branchId)
+                .orElseThrow(() -> new IllegalArgumentException("Cabang tidak ditemukan."));
+
+        List<Supplier> allSuppliers = supplierRepository.findAll();
+        java.util.Map<String, Supplier> supplierByCode = new java.util.HashMap<>();
+        java.util.Map<String, Supplier> supplierByName = new java.util.HashMap<>();
+        for (Supplier s : allSuppliers) {
+            if (s.getCode() != null && !s.getCode().isBlank()) {
+                supplierByCode.put(s.getCode().trim().toLowerCase(), s);
+            }
+            if (s.getName() != null && !s.getName().isBlank()) {
+                supplierByName.put(s.getName().trim().toLowerCase(), s);
+            }
+        }
+
+        List<Purchase> existingBranchPurchases = purchaseRepository.findByBranchIdOrderByPurchaseDateDesc(branchId);
+        java.util.Map<String, Purchase> existingByInvoice = new java.util.HashMap<>();
+        for (Purchase p : existingBranchPurchases) {
+            if (p.getInvoiceNumber() != null && !p.getInvoiceNumber().isBlank()) {
+                existingByInvoice.put(p.getInvoiceNumber().trim().toLowerCase(), p);
+            }
+        }
+
+        int importedCount = 0;
+        int updatedCount = 0;
+        int skippedCount = 0;
+
+        for (PurchaseImportDTO dto : dtos) {
+            if (dto.getInvoiceNumber() == null || dto.getInvoiceNumber().isBlank()) {
+                skippedCount++;
+                continue;
+            }
+
+            String invKey = dto.getInvoiceNumber().trim().toLowerCase();
+            Purchase purchase = existingByInvoice.get(invKey);
+            boolean isNew = (purchase == null);
+            if (isNew) {
+                purchase = new Purchase();
+                purchase.setBranch(branch);
+                purchase.setInvoiceNumber(dto.getInvoiceNumber().trim());
+                purchase.setStatus("RECEIVED");
+            }
+
+            // Resolve or auto-create Supplier by code or name
+            String supCode = dto.getSupplierCode() != null ? dto.getSupplierCode().trim() : "";
+            String supName = dto.getSupplierName() != null ? dto.getSupplierName().trim() : "";
+            Supplier supplier = null;
+            if (!supCode.isEmpty()) {
+                supplier = supplierByCode.get(supCode.toLowerCase());
+            }
+            if (supplier == null && !supName.isEmpty()) {
+                supplier = supplierByName.get(supName.toLowerCase());
+            }
+            if (supplier == null) {
+                supplier = new Supplier();
+                supplier.setName(!supName.isEmpty() ? supName : (!supCode.isEmpty() ? supCode : "Supplier Import"));
+                if (!supCode.isEmpty()) {
+                    supplier.setCode(supCode);
+                }
+                supplier.setExpiryReturnMonths(3);
+                supplier.setActive(true);
+                supplier = supplierRepository.save(supplier);
+            } else if (!supCode.isEmpty() && (supplier.getCode() == null || supplier.getCode().isBlank())) {
+                supplier.setCode(supCode);
+                supplier = supplierRepository.save(supplier);
+            }
+            if (supplier.getCode() != null && !supplier.getCode().isBlank()) {
+                supplierByCode.put(supplier.getCode().trim().toLowerCase(), supplier);
+            }
+            supplierByName.put(supplier.getName().trim().toLowerCase(), supplier);
+
+            purchase.setSupplier(supplier);
+            purchase.setPurchaseDate(dto.getPurchaseDate() != null ? dto.getPurchaseDate() : LocalDate.now());
+            purchase.setPurchaseTime(dto.getPurchaseTime());
+            purchase.setDueDate(dto.getDueDate());
+            purchase.setPaymentMethod(normalizePaymentMethod(dto.getPaymentMethod()));
+
+            BigDecimal total = dto.getTotalAmount() != null ? dto.getTotalAmount() : BigDecimal.ZERO;
+            BigDecimal discPct = dto.getDiscountPercent() != null ? dto.getDiscountPercent() : BigDecimal.ZERO;
+            BigDecimal discAmt = dto.getDiscountAmount() != null ? dto.getDiscountAmount() : BigDecimal.ZERO;
+            BigDecimal tax = dto.getTaxAmount() != null ? dto.getTaxAmount() : BigDecimal.ZERO;
+            BigDecimal ship = dto.getShippingCost() != null ? dto.getShippingCost() : BigDecimal.ZERO;
+            BigDecimal subtotal = total.add(discAmt).subtract(tax).subtract(ship);
+            if (subtotal.compareTo(BigDecimal.ZERO) < 0) subtotal = total;
+
+            purchase.setSubtotal(subtotal);
+            purchase.setDiscountPercent(discPct);
+            purchase.setDiscountAmount(discAmt);
+            purchase.setTaxAmount(tax);
+            purchase.setShippingCost(ship);
+            purchase.setTotalAmount(total);
+            purchase.setPaidAmount(dto.getPaidAmount() != null ? dto.getPaidAmount() : BigDecimal.ZERO);
+            purchase.setChangeAmount(dto.getChangeAmount() != null ? dto.getChangeAmount() : BigDecimal.ZERO);
+            purchase.setOrderNumber(dto.getOrderNumber());
+            purchase.setOperatorName(dto.getOperatorName());
+            if (dto.getNotes() != null && !dto.getNotes().isBlank()) {
+                purchase.setNotes(dto.getNotes());
+            } else if (isNew) {
+                purchase.setNotes("Import faktur pembelian" + (dto.getOperatorName() != null ? " (Operator: " + dto.getOperatorName() + ")" : ""));
+            }
+
+            Purchase saved = purchaseRepository.save(purchase);
+            existingByInvoice.put(invKey, saved);
+
+            if (isNew) {
+                importedCount++;
+                if (recordDebt && "HUTANG".equalsIgnoreCase(saved.getPaymentMethod())) {
+                    debtService.createDebtFromPurchase(saved);
+                }
+            } else {
+                updatedCount++;
+            }
+        }
+
+        return java.util.Map.of(
+                "importedCount", importedCount,
+                "updatedCount", updatedCount,
+                "skippedCount", skippedCount
+        );
+    }
+
+    private String normalizePaymentMethod(String raw) {
+        if (raw == null || raw.isBlank()) return "CASH";
+        String upper = raw.trim().toUpperCase();
+        if (upper.contains("TRANSFER") || upper.contains("BANK") || upper.contains("TF")) return "TRANSFER";
+        if (upper.contains("KREDIT") || upper.contains("HUTANG") || upper.contains("TEMPO") || upper.contains("CREDIT")) return "HUTANG";
+        return "CASH";
     }
 }

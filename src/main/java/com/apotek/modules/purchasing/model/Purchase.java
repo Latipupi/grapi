@@ -58,6 +58,30 @@ public class Purchase {
 
     private String paymentMethod; // CASH, TRANSFER, HUTANG
 
+    @Column(name = "purchase_time", length = 20)
+    private String purchaseTime;
+
+    @Column(name = "due_date")
+    private LocalDate dueDate;
+
+    @Column(name = "tax_amount")
+    private BigDecimal taxAmount;
+
+    @Column(name = "shipping_cost")
+    private BigDecimal shippingCost;
+
+    @Column(name = "paid_amount")
+    private BigDecimal paidAmount;
+
+    @Column(name = "change_amount")
+    private BigDecimal changeAmount;
+
+    @Column(name = "order_number", length = 100)
+    private String orderNumber;
+
+    @Column(name = "operator_name", length = 100)
+    private String operatorName;
+
     private String notes;
 
     @Column(name = "tenant_id", nullable = false)
@@ -94,6 +118,22 @@ public class Purchase {
     public void setStatus(String status) { this.status = status; }
     public String getPaymentMethod() { return paymentMethod; }
     public void setPaymentMethod(String paymentMethod) { this.paymentMethod = paymentMethod; }
+    public String getPurchaseTime() { return purchaseTime; }
+    public void setPurchaseTime(String purchaseTime) { this.purchaseTime = purchaseTime; }
+    public LocalDate getDueDate() { return dueDate; }
+    public void setDueDate(LocalDate dueDate) { this.dueDate = dueDate; }
+    public BigDecimal getTaxAmount() { return taxAmount; }
+    public void setTaxAmount(BigDecimal taxAmount) { this.taxAmount = taxAmount; }
+    public BigDecimal getShippingCost() { return shippingCost; }
+    public void setShippingCost(BigDecimal shippingCost) { this.shippingCost = shippingCost; }
+    public BigDecimal getPaidAmount() { return paidAmount; }
+    public void setPaidAmount(BigDecimal paidAmount) { this.paidAmount = paidAmount; }
+    public BigDecimal getChangeAmount() { return changeAmount; }
+    public void setChangeAmount(BigDecimal changeAmount) { this.changeAmount = changeAmount; }
+    public String getOrderNumber() { return orderNumber; }
+    public void setOrderNumber(String orderNumber) { this.orderNumber = orderNumber; }
+    public String getOperatorName() { return operatorName; }
+    public void setOperatorName(String operatorName) { this.operatorName = operatorName; }
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
     public String getTenantId() { return tenantId; }

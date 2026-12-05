@@ -36,6 +36,8 @@ public class ExpenseService {
 
     @Transactional
     public void deleteExpense(Long id) {
-        expenseRepository.deleteById(id);
+        Expense expense = expenseRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Data pengeluaran tidak ditemukan"));
+        expenseRepository.delete(expense);
     }
 }

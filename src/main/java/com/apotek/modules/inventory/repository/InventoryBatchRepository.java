@@ -25,4 +25,7 @@ public interface InventoryBatchRepository extends JpaRepository<InventoryBatch, 
 
     @Query("SELECT b FROM InventoryBatch b WHERE (:branchId IS NULL OR b.branch.id = :branchId) AND b.expiryDate < :expiryLimit AND b.currentQuantity > 0")
     List<InventoryBatch> findExpiringBatches(@Param("branchId") Long branchId, @Param("expiryLimit") LocalDate expiryLimit);
+
+    @Query("SELECT b FROM InventoryBatch b WHERE (:branchId IS NULL OR b.branch.id = :branchId) AND b.currentQuantity > 0 ORDER BY b.expiryDate ASC")
+    List<InventoryBatch> findActiveBatchesWithStock(@Param("branchId") Long branchId);
 }

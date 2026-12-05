@@ -8,7 +8,10 @@ import java.time.LocalDateTime;
 import org.hibernate.annotations.Filter;
 
 @Entity
-@Table(name = "product_categories")
+@Table(
+    name = "product_categories",
+    uniqueConstraints = @UniqueConstraint(name = "uq_product_categories_tenant_name", columnNames = {"tenant_id", "name"})
+)
 @Filter(name = "tenantFilter", condition = "tenant_id = :tenantId")
 @NoArgsConstructor
 @AllArgsConstructor
@@ -19,7 +22,7 @@ public class Category {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false)
     private String name;
 
     private String description;

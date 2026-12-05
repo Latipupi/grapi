@@ -1,7 +1,9 @@
 package com.apotek.modules.reports.controller;
 
+import com.apotek.modules.inventory.model.InventoryBatch;
 import com.apotek.modules.inventory.repository.InventoryBatchRepository;
 import com.apotek.modules.inventory.repository.InventoryRepository;
+import com.apotek.modules.masterdata.model.Supplier;
 import com.apotek.modules.sales.repository.SaleRepository;
 import com.apotek.modules.sales.repository.SalesReturnRepository;
 import lombok.Builder;
@@ -13,6 +15,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -80,9 +84,20 @@ public class DashboardController {
         long transactionsToday = saleRepository.countSalesByBranchAndDateBetween(branchId, startOfDay, endOfDay);
 
         LocalDate today = LocalDate.now();
-        LocalDate ninetyDaysFromNow = today.plusDays(90);
-        long expiredCount = inventoryBatchRepository.countExpiredBatches(branchId, today);
-        long nearExpiredCount = inventoryBatchRepository.countNearExpiredBatches(branchId, today, ninetyDaysFromNow);
+        List<InventoryBatch> activeBatches = inventoryBatchRepository.findActiveBatchesWithStock(branchId);
+        long expiredCount = 0;
+        long nearExpiredCount = 0;
+        for (InventoryBatch b : activeBatches) {
+            if (b.getExpiryDate() == null) continue;
+            if (b.getExpiryDate().isBefore(today)) {
+                expiredCount++;
+            } else {
+                int pbfMonths = resolvePbfReturnMonths(b);
+                if (!b.getExpiryDate().isAfter(today.plusMonths(pbfMonths))) {
+                    nearExpiredCount++;
+                }
+            }
+        }
 
         long lowStockCount = inventoryRepository.countLowStockItems(branchId);
 
@@ -100,10 +115,11 @@ public class DashboardController {
         if (branchId != null && branchId <= 0) {
             branchId = null;
         }
-        LocalDate ninetyDaysFromNow = LocalDate.now().plusDays(90);
-
-        List<com.apotek.modules.inventory.model.InventoryBatch> expiringBatches = 
-                inventoryBatchRepository.findExpiringBatches(branchId, ninetyDaysFromNow);
+        LocalDate today = LocalDate.now();
+        List<InventoryBatch> activeBatches = inventoryBatchRepository.findActiveBatchesWithStock(branchId);
+        List<InventoryBatch> expiringBatches = activeBatches.stream()
+                .filter(b -> b.getExpiryDate() != null && !b.getExpiryDate().isAfter(today.plusMonths(resolvePbfReturnMonths(b))))
+                .collect(Collectors.toList());
 
         List<com.apotek.modules.inventory.model.Inventory> lowStockItems = 
                 inventoryRepository.findLowStockItems(branchId);
@@ -112,6 +128,106 @@ public class DashboardController {
                 .expiringBatches(expiringBatches)
                 .lowStockItems(lowStockItems)
                 .build();
+    }
+
+    @GetMapping("/notifications")
+    public NotificationResponse getNotifications(@RequestParam(required = false) Long branchId) {
+        if (branchId != null && branchId <= 0) {
+            branchId = null;
+        }
+        LocalDate today = LocalDate.now();
+        List<InventoryBatch> activeBatches = inventoryBatchRepository.findActiveBatchesWithStock(branchId);
+
+        List<ExpiryNotificationItem> expiryNotifications = new ArrayList<>();
+        long expiredCount = 0;
+        long nearExpPbfCount = 0;
+
+        for (InventoryBatch b : activeBatches) {
+            if (b.getExpiryDate() == null) continue;
+            Supplier effectiveSupplier = resolveEffectiveSupplier(b);
+            int pbfMonths = resolvePbfReturnMonths(b);
+            LocalDate warningLimit = today.plusMonths(pbfMonths);
+
+            boolean isExpired = b.getExpiryDate().isBefore(today);
+            boolean isNearExpPbf = !isExpired && !b.getExpiryDate().isAfter(warningLimit);
+
+            if (isExpired || isNearExpPbf) {
+                if (isExpired) expiredCount++;
+                else nearExpPbfCount++;
+
+                long daysUntilExpiry = ChronoUnit.DAYS.between(today, b.getExpiryDate());
+                LocalDate returnDeadlineDate = b.getExpiryDate().minusMonths(pbfMonths);
+                expiryNotifications.add(ExpiryNotificationItem.builder()
+                        .batchId(b.getId())
+                        .productId(b.getProduct() != null ? b.getProduct().getId() : null)
+                        .productName(b.getProduct() != null ? b.getProduct().getName() : "-")
+                        .sku(b.getProduct() != null ? b.getProduct().getSku() : null)
+                        .branchId(b.getBranch() != null ? b.getBranch().getId() : null)
+                        .branchName(b.getBranch() != null ? b.getBranch().getName() : "-")
+                        .batchNumber(b.getBatchNumber())
+                        .expiryDate(b.getExpiryDate())
+                        .currentQuantity(b.getCurrentQuantity())
+                        .supplierId(effectiveSupplier != null ? effectiveSupplier.getId() : null)
+                        .supplierName(effectiveSupplier != null ? effectiveSupplier.getName() : "Default Sistem")
+                        .pbfReturnMonths(pbfMonths)
+                        .daysUntilExpiry(daysUntilExpiry)
+                        .returnDeadlineDate(returnDeadlineDate)
+                        .status(isExpired ? "EXPIRED" : "NEAR_EXP_PBF")
+                        .build());
+            }
+        }
+
+        return NotificationResponse.builder()
+                .totalCount(expiryNotifications.size())
+                .expiredCount(expiredCount)
+                .nearExpPbfCount(nearExpPbfCount)
+                .expiryNotifications(expiryNotifications)
+                .build();
+    }
+
+    private Supplier resolveEffectiveSupplier(InventoryBatch batch) {
+        if (batch.getSupplier() != null) return batch.getSupplier();
+        if (batch.getProduct() != null && batch.getProduct().getSupplier() != null) {
+            return batch.getProduct().getSupplier();
+        }
+        return null;
+    }
+
+    private int resolvePbfReturnMonths(InventoryBatch batch) {
+        Supplier s = resolveEffectiveSupplier(batch);
+        if (s != null && s.getExpiryReturnMonths() != null && s.getExpiryReturnMonths() > 0) {
+            return s.getExpiryReturnMonths();
+        }
+        return 3; // Default 3 bulan sebelum ED
+    }
+
+    @Data
+    @Builder
+    public static class NotificationResponse {
+        private int totalCount;
+        private long expiredCount;
+        private long nearExpPbfCount;
+        private List<ExpiryNotificationItem> expiryNotifications;
+    }
+
+    @Data
+    @Builder
+    public static class ExpiryNotificationItem {
+        private Long batchId;
+        private Long productId;
+        private String productName;
+        private String sku;
+        private Long branchId;
+        private String branchName;
+        private String batchNumber;
+        private LocalDate expiryDate;
+        private BigDecimal currentQuantity;
+        private Long supplierId;
+        private String supplierName;
+        private int pbfReturnMonths;
+        private long daysUntilExpiry;
+        private LocalDate returnDeadlineDate;
+        private String status; // EXPIRED, NEAR_EXP_PBF
     }
 
     @Data

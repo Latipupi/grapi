@@ -93,15 +93,25 @@ Kami telah menyediakan file `Dockerfile` dan `docker-compose.yml` di root proyek
 ### 1. Lakukan Build Aplikasi Terlebih Dahulu
 Pastikan Anda sudah menjalankan perintah build lokal (`mvnw clean package`) untuk menghasilkan file `.jar` di dalam direktori `target/`.
 
-### 2. Konfigurasi Password Keamanan
-Buka file `docker-compose.yml` dan sesuaikan parameter berikut untuk keamanan server Anda:
-- `POSTGRES_PASSWORD` di bawah layanan `postgres-db`
-- `SPRING_DATASOURCE_PASSWORD` di bawah layanan `grapi-app` (harus sama dengan password di atas)
+### 2. Konfigurasi File Rahasia (`.env`)
+Salin `.env.example` menjadi `.env` di server produksi (jangan pernah commit `.env` ke Git):
+```bash
+cp .env.example .env
+nano .env
+```
+Isi nilai wajib berikut di `.env`:
+- `POSTGRES_PASSWORD` — password kuat untuk database PostgreSQL
+- `JWT_SECRET` — secret key Base64 minimal 32 byte (generate via `openssl rand -base64 48`)
+- `ADMIN_INITIAL_PASSWORD` — password awal akun Super Admin `admin` saat inisialisasi pertama
+- `SPRING_PROFILES_ACTIVE=prod` — mengaktifkan mode produksi yang menolak startup jika `JWT_SECRET` kosong
+
+> [!IMPORTANT]
+> Port database `5432` di `docker-compose.yml` hanya di-bind ke `127.0.0.1:5432` agar tidak dapat diakses dari internet publik.
 
 ### 3. Jalankan Menggunakan Docker Compose
 Jalankan perintah berikut di root folder proyek:
 ```bash
-docker-compose up --build -d
+docker compose up --build -d
 ```
 
 * Perintah `--build` memastikan Docker menyusun ulang image aplikasi berdasarkan JAR terbaru.
@@ -110,11 +120,11 @@ docker-compose up --build -d
 ### 4. Periksa Status Kontainer
 Untuk memastikan database dan server aplikasi berjalan dengan baik:
 ```bash
-docker-compose ps
+docker compose ps
 ```
 Untuk melihat log jalannya aplikasi secara real-time:
 ```bash
-docker-compose logs -f grapi-app
+docker compose logs -f grapi-app
 ```
 
 ---
@@ -143,10 +153,12 @@ WorkingDirectory=/var/www/grapi
 ExecStart=/usr/bin/java -jar /var/www/grapi/target/grapi-0.0.1-SNAPSHOT.jar
 SuccessExitStatus=143
 
-# Konfigurasi Database & Port Produksi
+# Konfigurasi Database, Keamanan & Port Produksi
+Environment=SPRING_PROFILES_ACTIVE=prod
 Environment=SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/apotekdb
 Environment=SPRING_DATASOURCE_USERNAME=postgres
 Environment=SPRING_DATASOURCE_PASSWORD=password_produksi_aman
+Environment=JWT_SECRET=hasil_openssl_rand_base64_48
 Environment=SPRING_JPA_HIBERNATE_DDL_AUTO=validate
 Environment=SPRING_FLYWAY_ENABLED=true
 Environment=SERVER_PORT=8080

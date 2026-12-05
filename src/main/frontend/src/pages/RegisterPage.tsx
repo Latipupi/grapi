@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../api/api';
 import { 
@@ -19,7 +19,15 @@ import {
   EyeOff
 } from 'lucide-react';
 
+const VALID_PLANS = ['FREE_TRIAL', 'BASIC_180K', 'PRO_300K', 'PRO_UNLIMITED'];
+
 const RegisterPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const initialPlanParam = searchParams.get('plan');
+  const initialPlan = initialPlanParam && VALID_PLANS.includes(initialPlanParam)
+    ? initialPlanParam
+    : 'FREE_TRIAL';
+
   const [tenantId, setTenantId] = useState('');
   const [tenantName, setTenantName] = useState('');
   const [fullName, setFullName] = useState('');
@@ -31,7 +39,7 @@ const RegisterPage: React.FC = () => {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
-  const [subscriptionPlan, setSubscriptionPlan] = useState('FREE_TRIAL');
+  const [subscriptionPlan, setSubscriptionPlan] = useState(initialPlan);
   
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');

@@ -31,11 +31,13 @@ public class BranchController {
         String tenantId = com.apotek.core.security.TenantContext.getCurrentTenant();
         Tenant tenant = tenantRepository.findById(tenantId).orElse(null);
         if (tenant != null) {
-            long currentBranches = branchRepository.count();
+            long currentBranches = branchRepository.countByTenantId(tenantId);
             if (currentBranches >= tenant.getMaxBranches()) {
                 return ResponseEntity.badRequest().body(new ErrorResponse("Batas jumlah cabang untuk paket langganan Apotek Anda telah tercapai (maksimal " + tenant.getMaxBranches() + " cabang). Silakan upgrade paket."));
             }
         }
+        branch.setId(null);
+        branch.setTenantId(tenantId);
         Branch savedBranch = branchRepository.save(branch);
         return ResponseEntity.ok(savedBranch);
     }

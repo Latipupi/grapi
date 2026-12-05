@@ -24,10 +24,17 @@ interface Branch {
   name: string;
 }
 
+interface SupplierInfo {
+  id: number;
+  name: string;
+  expiryReturnMonths?: number;
+}
+
 interface Product {
   id: number;
   name: string;
   sku: string;
+  supplier?: SupplierInfo;
 }
 
 interface InventoryBatch {
@@ -38,6 +45,7 @@ interface InventoryBatch {
   purchasePrice: number;
   product: Product;
   branch?: Branch;
+  supplier?: SupplierInfo;
 }
 
 const ProductSearchSelect: React.FC<{
@@ -253,18 +261,28 @@ const DigitalStockPage: React.FC = () => {
     });
   }, [movements]);
 
-  const isExpired = (dateStr: string) => parseSafeExpiryDate(dateStr) < new Date();
-  
-  const isNearExpired = (dateStr: string) => {
-    const date = parseSafeExpiryDate(dateStr);
-    const threeMonthsFromNow = new Date();
-    threeMonthsFromNow.setMonth(threeMonthsFromNow.getMonth() + 3);
-    return date < threeMonthsFromNow && date >= new Date();
+  const getPbfReturnMonths = (batch?: InventoryBatch) => {
+    return batch?.supplier?.expiryReturnMonths ?? batch?.product?.supplier?.expiryReturnMonths ?? 3;
   };
 
-  const getBatchStatus = (dateStr: string): 'SAFE' | 'NEAR_EXP' | 'EXPIRED' => {
+  const getEffectiveSupplierName = (batch?: InventoryBatch) => {
+    return batch?.supplier?.name ?? batch?.product?.supplier?.name ?? 'Default';
+  };
+
+  const isExpired = (dateStr: string) => parseSafeExpiryDate(dateStr) < new Date();
+  
+  const isNearExpired = (dateStr: string, months = 3) => {
+    const date = parseSafeExpiryDate(dateStr);
+    const limit = new Date();
+    limit.setMonth(limit.getMonth() + months);
+    return date <= limit && date >= new Date();
+  };
+
+  const getBatchStatus = (batchOrDate: InventoryBatch | string): 'SAFE' | 'NEAR_EXP' | 'EXPIRED' => {
+    const dateStr = typeof batchOrDate === 'string' ? batchOrDate : batchOrDate.expiryDate;
+    const months = typeof batchOrDate === 'string' ? 3 : getPbfReturnMonths(batchOrDate);
     if (isExpired(dateStr)) return 'EXPIRED';
-    if (isNearExpired(dateStr)) return 'NEAR_EXP';
+    if (isNearExpired(dateStr, months)) return 'NEAR_EXP';
     return 'SAFE';
   };
 
@@ -290,7 +308,7 @@ const DigitalStockPage: React.FC = () => {
       if (!matchSearch) return false;
 
       // Status filter
-      const status = getBatchStatus(batch.expiryDate);
+      const status = getBatchStatus(batch);
       if (statusFilter !== 'ALL' && status !== statusFilter) {
         return false;
       }
@@ -313,7 +331,7 @@ const DigitalStockPage: React.FC = () => {
       const qty = batch.currentQuantity || 0;
       totalQuantity += qty;
 
-      const status = getBatchStatus(batch.expiryDate);
+      const status = getBatchStatus(batch);
       if (status === 'EXPIRED') {
         if (qty > 0) expiredCount++;
         else expiredZeroCount++;
@@ -854,6 +872,7 @@ const DigitalStockPage: React.FC = () => {
                     <TableHead>Nama Produk</TableHead>
                     {!selectedBranchId && <TableHead>Cabang</TableHead>}
                     <TableHead>Nomor Batch</TableHead>
+                    <TableHead>PBF / Aturan Retur</TableHead>
                     <TableHead><span className="flex items-center gap-1"><Calendar className="w-3 h-3" /> Expired Date</span></TableHead>
                     <TableHead className="text-right">Stok Digital</TableHead>
                     <TableHead className="text-center">Status Kadaluarsa</TableHead>
@@ -862,19 +881,21 @@ const DigitalStockPage: React.FC = () => {
                 <TableBody>
                   {isLoading ? (
                     <TableRow>
-                      <TableCell colSpan={!selectedBranchId ? 7 : 6} className="h-32 text-center text-slate-400">
+                      <TableCell colSpan={!selectedBranchId ? 8 : 7} className="h-32 text-center text-slate-400">
                         Memuat data stok digital...
                       </TableCell>
                     </TableRow>
                   ) : filteredBatches.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={!selectedBranchId ? 7 : 6} className="h-32 text-center text-slate-400">
+                      <TableCell colSpan={!selectedBranchId ? 8 : 7} className="h-32 text-center text-slate-400">
                         Tidak ada data stok digital yang sesuai filter.
                       </TableCell>
                     </TableRow>
                   ) : (
                     filteredBatches.map((batch) => {
-                      const status = getBatchStatus(batch.expiryDate);
+                      const status = getBatchStatus(batch);
+                      const pbfMonths = getPbfReturnMonths(batch);
+                      const pbfName = getEffectiveSupplierName(batch);
 
                       return (
                         <TableRow key={batch.id} className="hover:bg-slate-50/50">
@@ -886,6 +907,12 @@ const DigitalStockPage: React.FC = () => {
                             </TableCell>
                           )}
                           <TableCell className="font-mono text-xs text-slate-600">{batch.batchNumber}</TableCell>
+                          <TableCell>
+                            <div className="flex flex-col">
+                              <span className="text-xs font-medium text-slate-700">{pbfName}</span>
+                              <span className="text-[10px] text-amber-700 font-semibold">Retur H-{pbfMonths} bln</span>
+                            </div>
+                          </TableCell>
                           <TableCell className="text-sm text-slate-500">
                             {parseSafeExpiryDate(batch.expiryDate).toLocaleDateString('id-ID')}
                           </TableCell>
@@ -899,7 +926,7 @@ const DigitalStockPage: React.FC = () => {
                               </span>
                             ) : status === 'NEAR_EXP' ? (
                               <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 bg-amber-50 px-2.5 py-1 rounded-full">
-                                <AlertTriangle className="w-3.5 h-3.5" /> SEGERA EXP
+                                <AlertTriangle className="w-3.5 h-3.5" /> BATAS RETUR PBF
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full">

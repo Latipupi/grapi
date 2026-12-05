@@ -35,8 +35,10 @@ public class SecurityConfig {
                                 "/vite.svg",
                                 "/react.svg",
                                 "/favicon.ico",
+                                "/favicon.svg",
                                 "/manifest.json",
                                 "/login",
+                                "/register",
                                 "/home",
                                 "/dashboard",
                                 "/dashboard/**"

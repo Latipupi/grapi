@@ -31,3 +31,7 @@ backups/
 *.backup
 *.dump
 
+# Environment secrets
+.env
+.env.*
+!.env.example

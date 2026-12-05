@@ -5,6 +5,7 @@ import com.apotek.modules.inventory.repository.*;
 import com.apotek.modules.masterdata.model.Branch;
 import com.apotek.modules.masterdata.repository.BranchRepository;
 import com.apotek.modules.masterdata.model.Product;
+import com.apotek.modules.masterdata.model.Supplier;
 import com.apotek.modules.masterdata.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,13 @@ public class InventoryService {
     public StockMovement recordMovement(Long branchId, Long productId, String type, BigDecimal quantity,
                                          String batchNumber, LocalDate expiryDate, String referenceNumber, 
                                          String notes, BigDecimal purchasePrice) {
+        return recordMovement(branchId, productId, type, quantity, batchNumber, expiryDate, referenceNumber, notes, purchasePrice, null);
+    }
+
+    @Transactional
+    public StockMovement recordMovement(Long branchId, Long productId, String type, BigDecimal quantity,
+                                         String batchNumber, LocalDate expiryDate, String referenceNumber, 
+                                         String notes, BigDecimal purchasePrice, Supplier supplier) {
         
         if (expiryDate != null && expiryDate.getYear() < 100) {
             expiryDate = expiryDate.plusYears(2000);
@@ -79,6 +87,9 @@ public class InventoryService {
         // If we are updating an existing batch but provided a new expiry date, update it
         if (expiryDate != null) {
             batch.setExpiryDate(expiryDate);
+        }
+        if (supplier != null) {
+            batch.setSupplier(supplier);
         }
         
         inventoryBatchRepository.save(batch);

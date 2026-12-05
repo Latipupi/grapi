@@ -97,10 +97,10 @@ const LandingPage: React.FC = () => {
                 Masuk
               </Button>
               <Button 
-                onClick={() => navigate('/login')}
+                onClick={() => navigate('/register')}
                 className="bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-100"
               >
-                Coba Sekarang
+                Daftar Gratis
               </Button>
             </div>
           </div>
@@ -120,7 +120,7 @@ const LandingPage: React.FC = () => {
             >
               <motion.div variants={itemVariants} className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-100 text-emerald-700 text-xs font-bold uppercase tracking-wider">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                Solusi Farmasi Modern #1 di Indonesia
+                Sistem Manajemen Apotek Modern
               </motion.div>
               
               <motion.h1 variants={itemVariants} className="text-5xl lg:text-7xl font-extrabold text-slate-900 leading-[1.1]">
@@ -129,38 +129,37 @@ const LandingPage: React.FC = () => {
               </motion.h1>
               
               <motion.p variants={itemVariants} className="text-lg text-slate-600 leading-relaxed max-w-xl">
-                Grapi adalah platform manajemen apotek modular yang membantu Anda mengotomatisasi inventaris, mempercepat transaksi kasir, dan memberikan laporan akurat secara real-time.
+                Grapi membantu operasional apotek Anda lebih rapi dan cepat — mulai dari kasir POS & struk thermal, kontrol stok FEFO & kedaluwarsa, obat racikan, hingga laporan laba rugi otomatis secara real-time.
               </motion.p>
               
               <motion.div variants={itemVariants} className="flex flex-col sm:flex-row gap-4">
                 <Button 
                   size="lg"
-                  onClick={() => navigate('/login')}
+                  onClick={() => navigate('/register')}
                   className="bg-emerald-600 hover:bg-emerald-700 text-white px-8 py-6 rounded-2xl text-lg shadow-xl shadow-emerald-200/50 group"
                 >
-                  Mulai Sekarang
+                  Daftar Sekarang
                   <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
                 </Button>
                 <Button 
                   size="lg"
                   variant="outline"
+                  onClick={() => document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' })}
                   className="px-8 py-6 rounded-2xl text-lg border-slate-200 hover:bg-slate-50"
                 >
-                  Lihat Demo
+                  Lihat Fitur
                 </Button>
               </motion.div>
 
-              <motion.div variants={itemVariants} className="flex items-center gap-6 pt-4">
-                <div className="flex -space-x-3">
-                  {[1,2,3,4].map(i => (
-                    <div key={i} className="w-10 h-10 rounded-full border-2 border-white bg-slate-100 flex items-center justify-center text-[10px] font-bold text-slate-400">
-                      U{i}
-                    </div>
-                  ))}
-                </div>
-                <p className="text-sm text-slate-500">
-                  Bergabung dengan <span className="font-bold text-slate-900">500+</span> apotek lainnya
-                </p>
+              <motion.div variants={itemVariants} className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 text-sm text-slate-500">
+                <span className="inline-flex items-center gap-2 font-medium text-slate-700">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  Uji coba gratis 14 hari
+                </span>
+                <span className="inline-flex items-center gap-2 font-medium text-slate-700">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  Bantuan import data obat Excel
+                </span>
               </motion.div>
             </motion.div>
 
@@ -234,22 +233,22 @@ const LandingPage: React.FC = () => {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-4">
                   <div className="bg-emerald-600 h-64 rounded-3xl flex flex-col justify-end p-6 text-white">
-                    <p className="text-4xl font-bold">99.9%</p>
-                    <p className="text-sm opacity-80 font-medium">Uptime Server</p>
+                    <p className="text-3xl font-bold">FEFO</p>
+                    <p className="text-sm opacity-90 font-medium">Stok Otomatis Berdasarkan Exp. Date Terdekat</p>
                   </div>
                   <div className="bg-slate-100 h-48 rounded-3xl p-6 flex flex-col justify-center gap-4">
                     <CheckCircle2 className="text-emerald-600 w-8 h-8" />
-                    <p className="text-slate-800 font-bold">Terintegrasi Dengan BPJS</p>
+                    <p className="text-slate-800 font-bold">Dukungan Obat Racikan & Multi-Satuan</p>
                   </div>
                 </div>
                 <div className="space-y-4 pt-12">
                   <div className="bg-emerald-50 h-48 rounded-3xl p-6 flex flex-col justify-center gap-4">
                     <CheckCircle2 className="text-emerald-500 w-8 h-8" />
-                    <p className="text-slate-800 font-bold">Laporan Pajak Otomatis</p>
+                    <p className="text-slate-800 font-bold">Laporan Laba Rugi & HPP Real-Time</p>
                   </div>
                   <div className="bg-amber-50 h-64 rounded-3xl p-6 flex flex-col justify-end text-amber-900">
-                    <p className="text-4xl font-bold">15rb+</p>
-                    <p className="text-sm opacity-80 font-medium">Transaksi Harian</p>
+                    <p className="text-3xl font-bold">58mm</p>
+                    <p className="text-sm opacity-80 font-medium">Struk Thermal & Rekap Shift Kasir Otomatis</p>
                   </div>
                 </div>
               </div>
@@ -264,10 +263,10 @@ const LandingPage: React.FC = () => {
               
               <ul className="space-y-4">
                 {[
-                  "Keamanan data setara standar perbankan",
-                  "Mendukung multi-cabang (Centralized Database)",
-                  "Pelatihan gratis untuk staff apotek Anda",
-                  "Dukungan teknis 24/7 via WhatsApp"
+                  "Isolasi data terpisah dan aman untuk setiap apotek",
+                  "Mendukung multi-cabang & transfer stok atomik",
+                  "Bantuan onboarding & import data produk Excel",
+                  "Dukungan teknis & konsultasi via WhatsApp"
                 ].map((item, i) => (
                   <li key={i} className="flex items-center gap-3 text-slate-800 font-medium">
                     <div className="w-6 h-6 rounded-full bg-emerald-100 flex items-center justify-center shrink-0">
@@ -280,9 +279,10 @@ const LandingPage: React.FC = () => {
 
               <Button 
                 variant="ghost" 
+                onClick={() => document.getElementById('pricing')?.scrollIntoView({ behavior: 'smooth' })}
                 className="text-emerald-600 font-bold p-0 hover:bg-transparent hover:text-emerald-700 group"
               >
-                Pelajari Lebih Lanjut 
+                Lihat Paket Harga 
                 <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
               </Button>
             </div>
@@ -344,10 +344,10 @@ const LandingPage: React.FC = () => {
 
               <div className="pt-8">
                 <Button 
-                  onClick={() => navigate('/login')}
+                  onClick={() => navigate('/register?plan=BASIC_180K')}
                   className="w-full h-12 bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold rounded-xl transition-all"
                 >
-                  Coba Gratis 14 Hari
+                  Pilih Paket Basic
                 </Button>
               </div>
             </motion.div>
@@ -404,10 +404,10 @@ const LandingPage: React.FC = () => {
 
               <div className="pt-8">
                 <Button 
-                  onClick={() => navigate('/login')}
+                  onClick={() => navigate('/register?plan=PRO_300K')}
                   className="w-full h-12 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl shadow-lg shadow-emerald-200/50 transition-all"
                 >
-                  Mulai Langganan
+                  Pilih Paket Professional
                 </Button>
               </div>
             </motion.div>
@@ -445,7 +445,7 @@ const LandingPage: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>Dukungan Prioritas WhatsApp 24/7</span>
+                    <span>Dukungan Prioritas via WhatsApp</span>
                   </div>
                   <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -456,10 +456,10 @@ const LandingPage: React.FC = () => {
 
               <div className="pt-8">
                 <Button 
-                  onClick={() => navigate('/login')}
+                  onClick={() => navigate('/register?plan=PRO_UNLIMITED')}
                   className="w-full h-12 bg-slate-900 hover:bg-slate-800 text-white font-extrabold rounded-xl transition-all"
                 >
-                  Hubungi Penjualan
+                  Pilih Paket Enterprise
                 </Button>
               </div>
             </motion.div>
@@ -483,7 +483,7 @@ const LandingPage: React.FC = () => {
             <div className="flex flex-col sm:flex-row justify-center gap-4">
               <Button 
                 size="lg"
-                onClick={() => navigate('/login')}
+                onClick={() => navigate('/register?plan=FREE_TRIAL')}
                 className="bg-white text-emerald-950 hover:bg-emerald-50 px-10 py-7 rounded-2xl text-lg font-bold shadow-xl group"
               >
                 Coba Gratis Sekarang

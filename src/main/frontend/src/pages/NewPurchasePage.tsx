@@ -6,7 +6,7 @@ import * as z from 'zod';
 import api from '../api/api';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
-import { Trash, Plus, ShoppingCart, ArrowLeft, Save, Package, Search, ChevronDown, X } from 'lucide-react';
+import { Trash, Plus, ShoppingCart, ArrowLeft, Save, Package, Search, ChevronDown, X, FileText, TrendingUp, CheckCircle2, Unlink } from 'lucide-react';
 
 import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -27,12 +27,17 @@ const purchaseSchema = z.object({
   supplierId: z.string().min(1, 'Supplier wajib dipilih'),
   branchId: z.string().min(1, 'Cabang wajib dipilih'),
   purchaseDate: z.string().min(1, 'Tanggal wajib diisi'),
+  dueDate: z.string().optional(),
   invoiceNumber: z.string().optional(),
+  orderNumber: z.string().optional(),
   status: z.string().default('RECEIVED'),
   paymentMethod: z.string().min(1, 'Metode pembayaran wajib dipilih'),
   notes: z.string().optional(),
   discountPercent: z.number().min(0).max(100).optional().default(0),
   discountAmount: z.number().min(0).optional().default(0),
+  taxAmount: z.number().min(0).optional().default(0),
+  shippingCost: z.number().min(0).optional().default(0),
+  paidAmount: z.number().min(0).optional().default(0),
   details: z.array(detailSchema).min(1, 'Minimal 1 item'),
 });
 
@@ -169,17 +174,36 @@ const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({ products, val
   );
 };
 
+interface PriceIncreaseInfo {
+  productName: string;
+  oldPrice: number;
+  newPrice: number;
+  diff: number;
+  pct: number;
+}
+
 const LastPurchasePriceComparison: React.FC<{ 
   branchId: string; 
   productId: string; 
-  currentPrice: number; 
-}> = ({ branchId, productId, currentPrice }) => {
+  currentPrice: number;
+  product?: any;
+  onPriceIncreaseChange?: (info: PriceIncreaseInfo | null) => void;
+}> = ({ branchId, productId, currentPrice, product, onPriceIncreaseChange }) => {
   const [lastPrice, setLastPrice] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
-    if (!branchId || !productId) {
+    if (!productId) {
       setLastPrice(null);
+      return;
+    }
+
+    const fallbackPrice = product?.purchasePrice && Number(product.purchasePrice) > 0
+      ? Number(product.purchasePrice)
+      : null;
+
+    if (!branchId) {
+      setLastPrice(fallbackPrice);
       return;
     }
 
@@ -192,18 +216,53 @@ const LastPurchasePriceComparison: React.FC<{
           m.purchasePrice > 0
         );
         if (purchaseMovement) {
-          setLastPrice(purchaseMovement.purchasePrice);
+          setLastPrice(Number(purchaseMovement.purchasePrice));
         } else {
-          setLastPrice(null);
+          setLastPrice(fallbackPrice);
         }
       })
-      .catch(() => setLastPrice(null))
+      .catch(() => setLastPrice(fallbackPrice))
       .finally(() => setIsLoading(false));
-  }, [branchId, productId]);
+  }, [branchId, productId, product?.purchasePrice]);
 
-  if (!branchId || !productId) return null;
+  useEffect(() => {
+    if (!onPriceIncreaseChange) return;
+    if (lastPrice !== null && lastPrice > 0 && currentPrice > lastPrice) {
+      const diff = currentPrice - lastPrice;
+      const pct = (diff / lastPrice) * 100;
+      onPriceIncreaseChange({
+        productName: product?.name || `Produk #${productId}`,
+        oldPrice: lastPrice,
+        newPrice: currentPrice,
+        diff,
+        pct,
+      });
+    } else {
+      onPriceIncreaseChange(null);
+    }
+  }, [lastPrice, currentPrice, product?.name, productId]);
+
+  if (!productId) return null;
   if (isLoading) return <div className="text-[10px] text-slate-400">Memuat harga sebelumnya...</div>;
-  if (lastPrice === null) return <div className="text-[10px] text-slate-400">Belum ada pembelian sebelumnya</div>;
+
+  const baseUnit = product?.units?.find((u: any) => u.baseUnit) || product?.units?.[0];
+  const sellingPrice = baseUnit?.pricePerUnit ? Number(baseUnit.pricePerUnit) : 0;
+  const newMarginPct = sellingPrice > 0 && currentPrice > 0
+    ? ((sellingPrice - currentPrice) / sellingPrice) * 100
+    : null;
+
+  if (lastPrice === null) {
+    return (
+      <div className="flex flex-col gap-0.5 mt-1">
+        <div className="text-[10px] text-slate-400">Belum ada riwayat harga beli</div>
+        {sellingPrice > 0 && currentPrice > 0 && (
+          <div className={`text-[10px] font-semibold ${currentPrice >= sellingPrice ? 'text-rose-600' : 'text-slate-500'}`}>
+            H. Jual: Rp {sellingPrice.toLocaleString()} {newMarginPct !== null ? `(Margin ${newMarginPct.toFixed(1)}%)` : ''}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const diff = currentPrice - lastPrice;
   const pct = lastPrice > 0 ? (diff / lastPrice) * 100 : 0;
@@ -211,19 +270,30 @@ const LastPurchasePriceComparison: React.FC<{
   return (
     <div className="flex flex-col gap-0.5 mt-1">
       <div className="text-[10px] text-slate-500">
-        Harga sebelumnya: <span className="font-mono text-slate-700 font-bold">Rp {lastPrice.toLocaleString()}</span>
+        Harga beli terakhir: <span className="font-mono text-slate-700 font-bold">Rp {lastPrice.toLocaleString()}</span>
       </div>
       {currentPrice > 0 && diff !== 0 && (
-        <div className={`text-[10px] font-extrabold flex items-center gap-0.5 ${diff > 0 ? "text-red-500" : "text-emerald-500"}`}>
+        <div className={`text-[10px] font-extrabold flex items-center gap-1 px-1.5 py-0.5 rounded w-fit ${
+          diff > 0
+            ? "bg-rose-50 text-rose-600 border border-rose-200"
+            : "bg-emerald-50 text-emerald-600 border border-emerald-200"
+        }`}>
           {diff > 0 ? (
-            <>📈 Naik Rp {diff.toLocaleString()} (+{pct.toFixed(1)}%)</>
+            <>📈 NAIK +Rp {diff.toLocaleString()} (+{pct.toFixed(1)}%)</>
           ) : (
             <>📉 Turun Rp {Math.abs(diff).toLocaleString()} ({pct.toFixed(1)}%)</>
           )}
         </div>
       )}
       {currentPrice > 0 && diff === 0 && (
-        <div className="text-[10px] text-slate-400 font-bold">Stabil</div>
+        <div className="text-[10px] text-slate-400 font-bold">Harga Stabil</div>
+      )}
+      {sellingPrice > 0 && currentPrice > 0 && (
+        <div className={`text-[10px] font-semibold ${currentPrice >= sellingPrice ? 'text-rose-600 font-bold' : 'text-slate-500'}`}>
+          {currentPrice >= sellingPrice
+            ? `⚠️ Harga beli ≥ Harga jual (Rp ${sellingPrice.toLocaleString()})!`
+            : `H. Jual: Rp ${sellingPrice.toLocaleString()} (Margin ${newMarginPct?.toFixed(1)}%)`}
+        </div>
       )}
     </div>
   );
@@ -232,16 +302,23 @@ const LastPurchasePriceComparison: React.FC<{
 const NewPurchasePage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { branchId: authBranchId, role } = useSelector((state: RootState) => state.auth);
+  const { branchId: authBranchId, role, fullName } = useSelector((state: RootState) => state.auth);
+  const [selectedSpId, setSelectedSpId] = useState<string>('');
+  const [priceIncreases, setPriceIncreases] = useState<Record<number, PriceIncreaseInfo>>({});
 
   const { register, control, handleSubmit, watch, setValue, getValues, formState: { errors } } = useForm<PurchaseFormValues>({
     resolver: zodResolver(purchaseSchema),
     defaultValues: {
       purchaseDate: new Date().toISOString().split('T')[0],
+      dueDate: new Date().toISOString().split('T')[0],
       status: 'RECEIVED',
       paymentMethod: 'CASH',
       discountPercent: 0,
       discountAmount: 0,
+      taxAmount: 0,
+      shippingCost: 0,
+      paidAmount: 0,
+      orderNumber: '',
       details: [{ productId: '', quantity: 0, unitPrice: 0, discountPercent: 0, discountAmount: 0, batchNumber: '', expiryDate: '' }]
     }
   });
@@ -252,15 +329,80 @@ const NewPurchasePage: React.FC = () => {
     }
   }, [authBranchId, setValue, getValues]);
 
-  const { fields, append, remove } = useFieldArray({
+  const { fields, append, remove, replace } = useFieldArray({
     control,
     name: "details"
   });
 
-    const { data: suppliers } = useQuery({ queryKey: ['suppliers'], queryFn: () => api.get('/suppliers').then(res => res.data) });
+  const { data: suppliers } = useQuery({ queryKey: ['suppliers'], queryFn: () => api.get('/suppliers').then(res => res.data) });
   const { data: branches } = useQuery({ queryKey: ['branches'], queryFn: () => api.get('/branches').then(res => res.data) });
   const { data: products } = useQuery({ queryKey: ['products'], queryFn: () => api.get('/products').then(res => res.data) });
   const { data: inventory } = useQuery({ queryKey: ['inventory'], queryFn: () => api.get('/inventory').then(res => res.data) });
+  const { data: draftPOs } = useQuery<any[]>({
+    queryKey: ['draft-purchases', authBranchId, role],
+    queryFn: () => {
+      const params: any = {};
+      if (role !== 'ADMIN' && role !== 'OWNER' && authBranchId) {
+        params.branchId = authBranchId;
+      }
+      return api.get('/purchases/drafts', { params }).then(res => res.data);
+    }
+  });
+
+  const handleSelectSp = (spIdStr: string) => {
+    setSelectedSpId(spIdStr);
+    setPriceIncreases({});
+    if (!spIdStr) {
+      setValue('orderNumber', '');
+      return;
+    }
+    const sp = draftPOs?.find((p: any) => p.id.toString() === spIdStr);
+    if (!sp) return;
+
+    const year = sp.purchaseDate ? new Date(sp.purchaseDate + 'T00:00:00').getFullYear() : new Date().getFullYear();
+    const spNo = sp.orderNumber || `SP/${year}/${sp.id.toString().padStart(4, '0')}`;
+
+    if (sp.supplier?.id) setValue('supplierId', sp.supplier.id.toString());
+    if (sp.branch?.id) setValue('branchId', sp.branch.id.toString());
+    setValue('orderNumber', spNo);
+    setValue('status', 'RECEIVED');
+    if (sp.paymentMethod) setValue('paymentMethod', sp.paymentMethod);
+    if (sp.notes) setValue('notes', sp.notes);
+    setValue('discountPercent', Number(sp.discountPercent || 0));
+    setValue('discountAmount', Number(sp.discountAmount || 0));
+
+    if (sp.details && sp.details.length > 0) {
+      replace(sp.details.map((d: any) => ({
+        productId: d.product?.id ? d.product.id.toString() : '',
+        quantity: Number(d.quantity || 0),
+        unitPrice: Number(d.unitPrice || d.product?.purchasePrice || 0),
+        discountPercent: Number(d.discountPercent || 0),
+        discountAmount: Number(d.discountAmount || 0),
+        batchNumber: d.batchNumber || '',
+        expiryDate: d.expiryDate || '',
+      })));
+    }
+    toast.success(`Data dari ${spNo} berhasil ditarik otomatis!`);
+  };
+
+  const handlePriceIncreaseReport = React.useCallback((index: number, info: PriceIncreaseInfo | null) => {
+    setPriceIncreases(prev => {
+      const existing = prev[index];
+      if (!info && !existing) return prev;
+      if (info && existing && existing.oldPrice === info.oldPrice && existing.newPrice === info.newPrice && existing.productName === info.productName) {
+        return prev;
+      }
+      const next = { ...prev };
+      if (info) {
+        next[index] = info;
+      } else {
+        delete next[index];
+      }
+      return next;
+    });
+  }, []);
+
+  const activePriceIncreases = Object.values(priceIncreases);
 
   const selectedBranchId = watch('branchId');
   const filteredProductsByBranch = products?.filter((p: any) => {
@@ -287,6 +429,9 @@ const NewPurchasePage: React.FC = () => {
   const detailsValues = watch('details') || [];
   const invoiceDiscPercent = watch('discountPercent') || 0;
   const invoiceDiscAmount = watch('discountAmount') || 0;
+  const taxAmount = Number(watch('taxAmount') || 0) || 0;
+  const shippingCost = Number(watch('shippingCost') || 0) || 0;
+  const paidAmount = Number(watch('paidAmount') || 0) || 0;
 
   // Hitung subtotal seluruh item (setelah diskon item)
   const itemsSubtotal = detailsValues.reduce((acc, curr) => {
@@ -307,17 +452,27 @@ const NewPurchasePage: React.FC = () => {
     ? (itemsSubtotal * invoiceDiscPercent) / 100 
     : invoiceDiscAmount;
 
-  const grandTotal = Math.max(0, itemsSubtotal - calculatedInvDiscount);
+  const grandTotal = Math.max(0, itemsSubtotal - calculatedInvDiscount + taxAmount + shippingCost);
+  const changeAmount = paidAmount > 0 ? Math.max(0, paidAmount - grandTotal) : 0;
 
   const createMutation = useMutation({
     mutationFn: (data: PurchaseFormValues) => {
+      const nowTime = new Date().toTimeString().split(' ')[0];
       const payload = {
         ...data,
         supplier: { id: parseInt(data.supplierId) },
         branch: { id: parseInt(data.branchId) },
+        dueDate: data.dueDate || data.purchaseDate,
+        purchaseTime: nowTime,
+        operatorName: fullName || 'Admin',
+        orderNumber: data.orderNumber || '',
         subtotal: itemsSubtotal,
         discountPercent: data.discountPercent || 0,
         discountAmount: calculatedInvDiscount,
+        taxAmount: Number(data.taxAmount || 0) || 0,
+        shippingCost: Number(data.shippingCost || 0) || 0,
+        paidAmount: Number(data.paidAmount || 0) || 0,
+        changeAmount,
         totalAmount: grandTotal,
         details: data.details.map(d => {
           const qty = d.quantity || 0;
@@ -342,12 +497,17 @@ const NewPurchasePage: React.FC = () => {
           };
         })
       };
+      if (selectedSpId) {
+        return api.put(`/purchases/${selectedSpId}/receive`, payload);
+      }
       return api.post('/purchases', payload);
     },
     onSuccess: () => {
-      toast.success('Pembelian berhasil disimpan!');
+      toast.success(selectedSpId ? 'Faktur dari SP berhasil diterima & stok diperbarui!' : 'Pembelian berhasil disimpan!');
       queryClient.invalidateQueries({ queryKey: ['purchases'] });
+      queryClient.invalidateQueries({ queryKey: ['draft-purchases'] });
       queryClient.invalidateQueries({ queryKey: ['inventory'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-notifications'] });
       navigate('/dashboard/purchasing');
     },
     onError: (error: any) => {
@@ -383,6 +543,85 @@ const NewPurchasePage: React.FC = () => {
           {createMutation.isPending ? 'Menyimpan...' : 'Simpan Transaksi'}
         </Button>
       </div>
+
+      {/* Tarik Otomatis dari Surat Pesanan (SP) */}
+      <div className="bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+            <FileText className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-sm font-bold text-emerald-950">Input Faktur Otomatis dari Surat Pesanan (SP)</h2>
+            <p className="text-xs text-emerald-800/80 mt-0.5">
+              Pilih SP (Draft PO) yang sudah dibuat di sistem untuk mengisi supplier, cabang, dan daftar obat secara otomatis.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 w-full md:w-auto">
+          <select
+            value={selectedSpId}
+            onChange={(e) => handleSelectSp(e.target.value)}
+            className="flex-1 md:w-80 h-10 rounded-xl border border-emerald-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+          >
+            <option value="">-- Input Faktur Manual (Tanpa SP) --</option>
+            {draftPOs?.map((sp: any) => {
+              const year = sp.purchaseDate ? new Date(sp.purchaseDate + 'T00:00:00').getFullYear() : new Date().getFullYear();
+              const spNo = sp.orderNumber || `SP/${year}/${sp.id.toString().padStart(4, '0')}`;
+              return (
+                <option key={sp.id} value={sp.id.toString()}>
+                  {spNo} — {sp.supplier?.name || 'Supplier'} ({sp.details?.length || 0} item)
+                </option>
+              );
+            })}
+          </select>
+          {selectedSpId && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-10 border-emerald-300 text-emerald-800 hover:bg-emerald-100 shrink-0"
+              onClick={() => handleSelectSp('')}
+              title="Lepas tautan SP"
+            >
+              <Unlink className="w-4 h-4 mr-1" />
+              Reset
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {selectedSpId && (
+        <div className="flex items-center gap-2 px-4 py-2.5 bg-blue-50 border border-blue-200 text-blue-800 rounded-xl text-xs font-medium">
+          <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+          <span>
+            Mode Terima Faktur dari SP aktif (<strong className="font-mono">{watch('orderNumber')}</strong>). Lengkapi <strong>No. Invoice/Faktur PBF</strong>, <strong>Nomor Batch</strong>, dan <strong>Expired Date</strong>, lalu klik Simpan Transaksi.
+          </span>
+        </div>
+      )}
+
+      {/* Banner Peringatan Kenaikan Harga Beli */}
+      {activePriceIncreases.length > 0 && (
+        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 space-y-2 animate-in fade-in duration-200">
+          <div className="flex items-center gap-2 text-rose-700 font-bold text-sm">
+            <TrendingUp className="w-4 h-4 shrink-0" />
+            <span>Perhatian: {activePriceIncreases.length} Obat Mengalami Kenaikan Harga Beli!</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {activePriceIncreases.map((item, idx) => (
+              <div key={idx} className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-rose-100 text-xs">
+                <span className="font-bold text-slate-800 truncate pr-2">{item.productName}</span>
+                <div className="flex items-center gap-2 shrink-0 font-mono">
+                  <span className="text-slate-400 line-through">Rp {item.oldPrice.toLocaleString()}</span>
+                  <span className="font-bold text-rose-600">→ Rp {item.newPrice.toLocaleString()}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-extrabold text-[10px]">
+                    +{item.pct.toFixed(1)}%
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Header Section */}
@@ -438,8 +677,19 @@ const NewPurchasePage: React.FC = () => {
                   <Input type="date" {...register('purchaseDate')} />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-medium text-slate-700">No. Invoice</label>
-                  <Input {...register('invoiceNumber')} placeholder="INV/2024/xxx" />
+                  <label className="text-sm font-medium text-slate-700">Jatuh Tempo</label>
+                  <Input type="date" {...register('dueDate')} />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-slate-700">No. Faktur / Invoice</label>
+                  <Input {...register('invoiceNumber')} placeholder="E261122762" />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-slate-700">No. Pesanan (SP)</label>
+                  <Input {...register('orderNumber')} placeholder="NSP0008 / SP/..." className="font-mono" />
                 </div>
               </div>
 
@@ -471,6 +721,29 @@ const NewPurchasePage: React.FC = () => {
                   </div>
                 </div>
 
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-slate-600">PPN (Rp)</label>
+                    <Input 
+                      type="number" 
+                      step="0.01"
+                      placeholder="0" 
+                      className="h-8 text-xs font-mono"
+                      {...register('taxAmount', { valueAsNumber: true })} 
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-slate-600">Ongkos Kirim (Rp)</label>
+                    <Input 
+                      type="number" 
+                      step="0.01"
+                      placeholder="0" 
+                      className="h-8 text-xs font-mono"
+                      {...register('shippingCost', { valueAsNumber: true })} 
+                    />
+                  </div>
+                </div>
+
                 {calculatedInvDiscount > 0 && (
                   <div className="flex justify-between items-center text-xs text-rose-600 font-semibold bg-rose-50 px-2.5 py-1.5 rounded-lg border border-rose-100">
                     <span>Diskon Faktur</span>
@@ -478,11 +751,31 @@ const NewPurchasePage: React.FC = () => {
                   </div>
                 )}
 
-                <div className="pt-2 border-t border-slate-100">
-                  <div className="flex justify-between items-center mb-1">
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <div className="flex justify-between items-center">
                     <span className="text-sm text-slate-700 font-bold">Total Pembelian</span>
                     <span className="text-xl font-black text-emerald-600 font-mono">Rp {grandTotal.toLocaleString()}</span>
                   </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-50">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-slate-600">Bayar (Rp)</label>
+                      <Input 
+                        type="number" 
+                        step="0.01"
+                        placeholder="0" 
+                        className="h-8 text-xs font-mono"
+                        {...register('paidAmount', { valueAsNumber: true })} 
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-slate-600">Kembali (Rp)</label>
+                      <div className="h-8 rounded-lg border border-slate-200 bg-slate-50 px-2.5 flex items-center text-xs font-mono font-bold text-slate-700">
+                        Rp {changeAmount.toLocaleString()}
+                      </div>
+                    </div>
+                  </div>
+
                   <p className="text-[10px] text-slate-400 text-right italic">
                     *Harga modal (HPP) stok otomatis dihitung dari harga bersih (netto) setelah diskon.
                   </p>
@@ -571,6 +864,8 @@ const NewPurchasePage: React.FC = () => {
                         branchId={selectedBranchId}
                         productId={detailsValues[index]?.productId}
                         currentPrice={detailsValues[index]?.unitPrice || 0}
+                        product={products?.find((p: any) => p.id?.toString() === detailsValues[index]?.productId)}
+                        onPriceIncreaseChange={(info) => handlePriceIncreaseReport(index, info)}
                       />
                     </div>
 

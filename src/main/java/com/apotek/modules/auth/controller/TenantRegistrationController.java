@@ -106,7 +106,7 @@ public class TenantRegistrationController {
                 .build();
         userRepository.save(user);
 
-        return ResponseEntity.ok(new MessageResponse("Apotek '" + tenant.getName() + "' berhasil didaftarkan! Silakan login menggunakan ID Apotek dan kredensial Anda."));
+        return ResponseEntity.ok(new MessageResponse("Apotek '" + tenant.getName() + "' berhasil didaftarkan! Silakan login menggunakan username dan password Anda."));
     }
 
     @Data

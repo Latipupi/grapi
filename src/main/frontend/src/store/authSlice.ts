@@ -76,6 +76,10 @@ const authSlice = createSlice({
       if (expiredAt) localStorage.setItem('expiredAt', expiredAt);
       if (adminWhatsApp) localStorage.setItem('adminWhatsApp', adminWhatsApp);
     },
+    setBillingStatus: (state, action: PayloadAction<string>) => {
+      state.billingStatus = action.payload;
+      localStorage.setItem('billingStatus', action.payload);
+    },
     logout: (state) => {
       state.token = null;
       state.userId = null;
@@ -105,5 +109,5 @@ const authSlice = createSlice({
   },
 });
 
-export const { setCredentials, logout } = authSlice.actions;
+export const { setCredentials, setBillingStatus, logout } = authSlice.actions;
 export default authSlice.reducer;

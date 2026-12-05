@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import api from '../../api/api';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import type { RootState } from '../../store';
@@ -23,7 +24,11 @@ import {
   CreditCard,
   ShieldAlert,
   HelpCircle,
-  Calculator
+  Calculator,
+  Bell,
+  AlertTriangle,
+  XCircle,
+  ArrowRight
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import PaywallOverlay from '../common/PaywallOverlay';
@@ -66,11 +71,52 @@ const MainLayout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth >= 1024);
   const [expandedMenus, setExpandedMenus] = useState<string[]>(['Master Data', 'Inventory']); // Default open Master Data & Inventory
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
-  const { fullName, role, tenantId, billingStatus } = useSelector((state: RootState) => state.auth);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notifRef = useRef<HTMLDivElement>(null);
+  const { fullName, role, tenantId, billingStatus, branchId } = useSelector((state: RootState) => state.auth);
   const location = useLocation();
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+
+  const { data: notifData } = useQuery<{
+    totalCount: number;
+    expiredCount: number;
+    nearExpPbfCount: number;
+    expiryNotifications: Array<{
+      batchId: number;
+      productName: string;
+      branchName: string;
+      batchNumber: string;
+      expiryDate: string;
+      currentQuantity: number;
+      supplierName: string;
+      pbfReturnMonths: number;
+      daysUntilExpiry: number;
+      status: 'EXPIRED' | 'NEAR_EXP_PBF';
+    }>;
+  }>({
+    queryKey: ['dashboard-notifications', branchId, role],
+    queryFn: async () => {
+      const params: any = {};
+      if (role !== 'ADMIN' && role !== 'OWNER' && branchId) {
+        params.branchId = branchId;
+      }
+      const res = await api.get('/dashboard/notifications', { params });
+      return res.data;
+    },
+    refetchInterval: 60000,
+  });
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   React.useEffect(() => {
     const handleResize = () => {
@@ -317,7 +363,103 @@ const MainLayout: React.FC = () => {
             {sidebarOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
           </button>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
+            {/* PBF Expiry Notification Bell */}
+            <div ref={notifRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen(!notifOpen)}
+                  className="relative p-2.5 rounded-xl text-slate-500 hover:bg-slate-50 hover:text-emerald-600 transition-colors"
+                  title="Notifikasi Kadaluarsa & Retur PBF"
+                >
+                  <Bell className="w-5 h-5" />
+                  {(notifData?.totalCount || 0) > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[20px] h-5 px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow-sm">
+                      {notifData!.totalCount > 99 ? '99+' : notifData!.totalCount}
+                    </span>
+                  )}
+                </button>
+
+                {notifOpen && (
+                  <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-100 z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200">
+                    <div className="p-4 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between">
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-800">Peringatan Expired (Aturan PBF)</h3>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          <span className="text-rose-600 font-semibold">{notifData?.expiredCount || 0} Expired</span>
+                          {' · '}
+                          <span className="text-amber-600 font-semibold">{notifData?.nearExpPbfCount || 0} Masuk Batas Retur PBF</span>
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                      {!notifData?.expiryNotifications || notifData.expiryNotifications.length === 0 ? (
+                        <div className="p-6 text-center text-slate-400 text-xs">
+                          Semua stok obat aman sesuai ketentuan retur PBF.
+                        </div>
+                      ) : (
+                        notifData.expiryNotifications.slice(0, 15).map((item) => (
+                          <button
+                            key={item.batchId}
+                            type="button"
+                            onClick={() => {
+                              setNotifOpen(false);
+                              navigate(`/dashboard/reports/digital-stock?status=${item.status === 'EXPIRED' ? 'EXPIRED' : 'NEAR_EXP'}`);
+                            }}
+                            className="w-full text-left p-3.5 hover:bg-slate-50 transition-colors flex items-start gap-3"
+                          >
+                            <div className={cn(
+                              "w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5",
+                              item.status === 'EXPIRED' ? "bg-rose-50 text-rose-600" : "bg-amber-50 text-amber-600"
+                            )}>
+                              {item.status === 'EXPIRED' ? <XCircle className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-bold text-slate-800 truncate">{item.productName}</p>
+                                <span className={cn(
+                                  "text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0",
+                                  item.status === 'EXPIRED' ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-700"
+                                )}>
+                                  {item.status === 'EXPIRED' ? 'EXPIRED' : `H-${item.pbfReturnMonths} BLN PBF`}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                                Batch <span className="font-mono font-semibold text-slate-700">{item.batchNumber}</span> · Stok: <span className="font-bold text-slate-700">{item.currentQuantity}</span>
+                              </p>
+                              <div className="flex items-center justify-between text-[10px] text-slate-400 mt-1">
+                                <span className="truncate">PBF: {item.supplierName}</span>
+                                <span className={cn(
+                                  "font-semibold shrink-0",
+                                  item.status === 'EXPIRED' ? "text-rose-600" : "text-amber-600"
+                                )}>
+                                  ED: {new Date(item.expiryDate + 'T00:00:00').toLocaleDateString('id-ID')}
+                                </span>
+                              </div>
+                            </div>
+                          </button>
+                        ))
+                      )}
+                    </div>
+
+                    <div className="p-2.5 border-t border-slate-100 bg-slate-50/50">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNotifOpen(false);
+                          navigate('/dashboard/reports/digital-stock?status=NEAR_EXP');
+                        }}
+                        className="w-full py-2 text-xs font-bold text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-xl transition-colors flex items-center justify-center gap-1.5"
+                      >
+                        Lihat Semua Status Batch & Kadaluarsa
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
             <Link 
               to="/dashboard/settings" 
               className="flex items-center gap-4 hover:bg-slate-50 p-2 rounded-2xl transition-all group"

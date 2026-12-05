@@ -7,16 +7,17 @@ services:
     container_name: grapi-postgres
     restart: always
     environment:
-      POSTGRES_DB: apotekdb
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: gr4pi35790! # Ganti dengan password yang lebih kuat untuk keamanan produksi
+      POSTGRES_DB: ${POSTGRES_DB:-apotekdb}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Harap isi POSTGRES_PASSWORD di file .env}
       TZ: Asia/Jakarta
     ports:
-      - "5432:5432"
+      # Hanya bind ke localhost VPS agar database tidak terekspos ke internet publik
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d apotekdb"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-apotekdb}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -35,15 +36,17 @@ services:
       postgres-db:
         condition: service_healthy
     environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       # Override environment variables Spring Boot dari application.yml
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-db:5432/apotekdb
-      SPRING_DATASOURCE_USERNAME: postgres
-      SPRING_DATASOURCE_PASSWORD: gr4pi35790!
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-db:5432/${POSTGRES_DB:-apotekdb}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Harap isi POSTGRES_PASSWORD di file .env}
       SPRING_JPA_HIBERNATE_DDL_AUTO: validate
       SPRING_FLYWAY_ENABLED: "true"
       TZ: Asia/Jakarta
-      # Anda bisa menambahkan JWT Secret key kustom di sini jika diperlukan
-      # JWT_SECRET: your_secure_jwt_secret_key_here
+      # Wajib diisi dengan Base64 random key minimal 32 byte (contoh: openssl rand -base64 48)
+      JWT_SECRET: ${JWT_SECRET:?Harap isi JWT_SECRET di file .env}
+      ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:-}
 
 volumes:
   postgres-data:

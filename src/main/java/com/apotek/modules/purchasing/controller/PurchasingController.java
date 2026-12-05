@@ -24,6 +24,11 @@ public class PurchasingController {
         return purchasingService.getAll();
     }
 
+    @GetMapping("/drafts")
+    public List<Purchase> getDrafts(@RequestParam(required = false) Long branchId) {
+        return purchasingService.getDrafts(branchId);
+    }
+
     @GetMapping("/{id}")
     public Purchase getById(@PathVariable Long id) {
         return purchasingService.getById(id);
@@ -39,5 +44,14 @@ public class PurchasingController {
     @PreAuthorize("hasAnyRole('ADMIN', 'OWNER', 'STAFF', 'CASHIER', 'KASIR')")
     public Purchase receive(@PathVariable Long id, @RequestBody Purchase purchase) {
         return purchasingService.receivePurchase(id, purchase);
+    }
+
+    @PostMapping("/bulk-import")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OWNER', 'STAFF')")
+    public java.util.Map<String, Object> bulkImport(
+            @RequestBody List<com.apotek.modules.purchasing.dto.PurchaseImportDTO> dtos,
+            @RequestParam Long branchId,
+            @RequestParam(defaultValue = "false") boolean recordDebt) {
+        return purchasingService.bulkImportPurchases(dtos, branchId, recordDebt);
     }
 }

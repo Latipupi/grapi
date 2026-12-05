@@ -28,36 +28,71 @@ public class ProductController {
             @RequestBody List<ProductImportDTO> dtos,
             @RequestParam(required = false) Long branchId) {
         
-        List<Product> productsToSave = dtos.stream().map(dto -> {
-            Product product = new Product();
-            product.setName(dto.getName());
-            product.setSku(dto.getSku());
-            product.setBarcode(dto.getBarcode());
-            product.setDescription(dto.getDescription());
+        List<Product> existingProducts = productRepository.findAll();
+        java.util.Map<String, Product> existingBySku = new java.util.HashMap<>();
+        java.util.Map<String, Product> existingByName = new java.util.HashMap<>();
+        for (Product ep : existingProducts) {
+            if (ep.getSku() != null && !ep.getSku().isBlank()) {
+                existingBySku.put(ep.getSku().trim().toLowerCase(), ep);
+            }
+            if (ep.getName() != null && !ep.getName().isBlank()) {
+                existingByName.put(ep.getName().trim().toLowerCase(), ep);
+            }
+        }
+
+        List<Product> productsToSave = dtos.stream()
+                .filter(dto -> dto.getName() != null && !dto.getName().isBlank())
+                .map(dto -> {
+            Product product = null;
+            if (dto.getSku() != null && !dto.getSku().isBlank()) {
+                product = existingBySku.get(dto.getSku().trim().toLowerCase());
+            }
+            if (product == null && dto.getName() != null && !dto.getName().isBlank()) {
+                product = existingByName.get(dto.getName().trim().toLowerCase());
+            }
+            boolean isNew = (product == null);
+            if (isNew) {
+                product = new Product();
+            }
+
+            product.setName(dto.getName().trim());
+            if (dto.getSku() != null && !dto.getSku().isBlank()) {
+                product.setSku(dto.getSku().trim());
+            }
+            if (dto.getBarcode() != null && !dto.getBarcode().isBlank()) {
+                product.setBarcode(dto.getBarcode().trim());
+            }
+            if (dto.getDescription() != null) {
+                product.setDescription(dto.getDescription());
+            }
             product.setActive(true);
-            product.setPurchasePrice(dto.getPurchasePrice() != null ? dto.getPurchasePrice() : java.math.BigDecimal.ZERO);
+            if (dto.getPurchasePrice() != null && (isNew || dto.getPurchasePrice().compareTo(java.math.BigDecimal.ZERO) > 0)) {
+                product.setPurchasePrice(dto.getPurchasePrice());
+            } else if (isNew) {
+                product.setPurchasePrice(java.math.BigDecimal.ZERO);
+            }
 
             if (dto.getCategoryName() != null && !dto.getCategoryName().isBlank()) {
-                Category category = categoryRepository.findByName(dto.getCategoryName())
+                Category category = categoryRepository.findByName(dto.getCategoryName().trim())
                         .orElseGet(() -> {
                             Category newCat = new Category();
-                            newCat.setName(dto.getCategoryName());
+                            newCat.setName(dto.getCategoryName().trim());
                             return categoryRepository.save(newCat);
                         });
                 product.setCategory(category);
             }
 
             if (dto.getSupplierName() != null && !dto.getSupplierName().isBlank()) {
-                Supplier supplier = supplierRepository.findByName(dto.getSupplierName())
+                Supplier supplier = supplierRepository.findByName(dto.getSupplierName().trim())
                         .orElseGet(() -> {
                             Supplier newSup = new Supplier();
-                            newSup.setName(dto.getSupplierName());
+                            newSup.setName(dto.getSupplierName().trim());
                             return supplierRepository.save(newSup);
                         });
                 product.setSupplier(supplier);
             }
 
-            if (dto.getUnits() != null) {
+            if (dto.getUnits() != null && !dto.getUnits().isEmpty() && isNew) {
                 for (ProductImportDTO.UnitDTO unitDto : dto.getUnits()) {
                     ProductUnit unit = new ProductUnit();
                     unit.setUnitName(unitDto.getUnitName());
@@ -78,6 +113,11 @@ public class ProductController {
                 }
             }
 
+            if (product.getSku() != null && !product.getSku().isBlank()) {
+                existingBySku.put(product.getSku().trim().toLowerCase(), product);
+            }
+            existingByName.put(product.getName().trim().toLowerCase(), product);
+
             return product;
         }).toList();
 
@@ -86,20 +126,27 @@ public class ProductController {
         // Record initial stock if provided
         if (branchId != null) {
             String importRef = "IMPORT-DATA-" + java.time.LocalDate.now().toString();
-            for (int i = 0; i < dtos.size(); i++) {
-                ProductImportDTO dto = dtos.get(i);
+            List<ProductImportDTO> validDtos = dtos.stream()
+                    .filter(dto -> dto.getName() != null && !dto.getName().isBlank())
+                    .toList();
+            for (int i = 0; i < validDtos.size(); i++) {
+                ProductImportDTO dto = validDtos.get(i);
                 if (dto.getInitialStock() != null && dto.getInitialStock().compareTo(java.math.BigDecimal.ZERO) > 0) {
                     Product savedProduct = savedProducts.get(i);
+                    String batchNo = (dto.getBatchNumber() != null && !dto.getBatchNumber().isBlank())
+                            ? dto.getBatchNumber().trim()
+                            : "INITIAL";
                     inventoryService.recordMovement(
                             branchId,
                             savedProduct.getId(),
                             "ADJUSTMENT",
                             dto.getInitialStock(),
-                            "INITIAL",
-                            null,
+                            batchNo,
+                            dto.getExpiryDate(),
                             importRef,
                             "Saldo awal dari import produk: " + savedProduct.getName() + (dto.getSupplierName() != null ? " (Supplier: " + dto.getSupplierName() + ")" : ""),
-                            savedProduct.getPurchasePrice() != null ? savedProduct.getPurchasePrice() : java.math.BigDecimal.ZERO
+                            savedProduct.getPurchasePrice() != null ? savedProduct.getPurchasePrice() : java.math.BigDecimal.ZERO,
+                            savedProduct.getSupplier()
                     );
                 }
             }

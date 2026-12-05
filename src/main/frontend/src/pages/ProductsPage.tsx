@@ -11,6 +11,7 @@ import { Pagination } from '../components/ui/Pagination';
 import { Plus, Search, Edit2, Trash2, Package, Barcode, Trash, Upload, Download, FileSpreadsheet } from 'lucide-react';
 import { Input } from '../components/ui/Input';
 import { cn } from '../lib/utils';
+import { readSpreadsheetAsRows, parseCsvTextAsRows, exportObjectsToExcel, exportObjectsToCsv } from '../lib/spreadsheet';
 import { Dialog } from '../components/ui/Dialog';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../store';
@@ -85,6 +86,8 @@ const ProductsPage: React.FC = () => {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [importData, setImportData] = useState<string>('');
+  const [importedRows, setImportedRows] = useState<string[][]>([]);
+  const [importedFileName, setImportedFileName] = useState<string>('');
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
   const [viewBranchId, setViewBranchId] = useState<string>('');
   const [showInactive, setShowInactive] = useState(false);
@@ -106,15 +109,112 @@ const ProductsPage: React.FC = () => {
 
   const queryClient = useQueryClient();
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const text = event.target?.result as string;
-        setImportData(text);
+    if (!file) return;
+    try {
+      const rows = await readSpreadsheetAsRows(file);
+      setImportedRows(rows);
+      setImportedFileName(file.name);
+      setImportData(rows.map((r) => r.join(',')).join('\n'));
+      toast.success(`File "${file.name}" terbaca (${rows.length} baris).`);
+    } catch (err: any) {
+      toast.error('Gagal membaca file: ' + (err?.message || 'Format tidak didukung'));
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const formatUnitPriceExport = (unit?: ProductUnit) => {
+    if (!unit) return '';
+    let base = String(unit.pricePerUnit || 0);
+    if (unit.additionalPrices && unit.additionalPrices.length > 0) {
+      const extras = unit.additionalPrices
+        .filter((ap) => ap.priceLabel && ap.price > 0)
+        .map((ap) => `${ap.priceLabel}:${ap.price}`);
+      if (extras.length > 0) {
+        base += '|' + extras.join('|');
+      }
+    }
+    return base;
+  };
+
+  const buildProductExportRows = (list: Product[]) => {
+    return list.map((p: any) => {
+      const baseUnit = p.units?.find((u: ProductUnit) => u.baseUnit) || p.units?.[0];
+      const otherUnits = (p.units || [])
+        .filter((u: ProductUnit) => u !== baseUnit)
+        .sort((a: ProductUnit, b: ProductUnit) => a.conversionToBase - b.conversionToBase);
+      const midUnit = otherUnits[0];
+      const largeUnit = otherUnits[1];
+      const invStock = viewBranchId
+        ? inventory?.find((inv: any) => inv.product?.id === p.id)?.stockQuantity ?? 0
+        : '';
+
+      return {
+        Nama: p.name || '',
+        SKU: p.sku || '',
+        Kategori: p.category?.name || '',
+        Barcode: p.barcode || '',
+        Sat1: baseUnit?.unitName || 'PCS',
+        Harga1: formatUnitPriceExport(baseUnit),
+        Sat2: midUnit?.unitName || '',
+        Harga2: formatUnitPriceExport(midUnit),
+        Isi2: midUnit?.conversionToBase || '',
+        Sat3: largeUnit?.unitName || '',
+        Harga3: formatUnitPriceExport(largeUnit),
+        Isi3: largeUnit?.conversionToBase || '',
+        Stok: invStock,
+        Supplier: p.supplier?.name || '',
+        HargaBeli: p.purchasePrice || 0,
+        Batch: '',
+        ExpiredDate: '',
       };
-      reader.readAsText(file);
+    });
+  };
+
+  const handleExportProducts = (format: 'xlsx' | 'csv') => {
+    const list = filtered || [];
+    if (list.length === 0) {
+      toast.error('Tidak ada data obat untuk diekspor.');
+      return;
+    }
+    const rows = buildProductExportRows(list);
+    const stamp = new Date().toISOString().split('T')[0];
+    if (format === 'xlsx') {
+      exportObjectsToExcel(rows, `Data_Obat_Grapi_${stamp}.xlsx`, 'Data Obat');
+    } else {
+      exportObjectsToCsv(rows, `Data_Obat_Grapi_${stamp}.csv`);
+    }
+    toast.success(`Berhasil mengekspor ${rows.length} data obat ke ${format.toUpperCase()}.`);
+  };
+
+  const handleDownloadProductTemplate = (format: 'xlsx' | 'csv') => {
+    const sample = [
+      {
+        Nama: 'Amoxicillin 500mg',
+        SKU: 'AMX500',
+        Kategori: 'Obat Keras',
+        Barcode: '8991234567890',
+        Sat1: 'Tablet',
+        Harga1: '1500|Grosir:1200',
+        Sat2: 'Strip',
+        Harga2: '14000',
+        Isi2: 10,
+        Sat3: 'Box',
+        Harga3: '135000',
+        Isi3: 100,
+        Stok: 100,
+        Supplier: 'PT. Kimia Farma Trading',
+        HargaBeli: 1000,
+        Batch: 'BATCH-001',
+        ExpiredDate: '2027-12-31',
+      },
+    ];
+    if (format === 'xlsx') {
+      exportObjectsToExcel(sample, 'Template_Import_Obat_Grapi.xlsx', 'Template Obat');
+    } else {
+      exportObjectsToCsv(sample, 'Template_Import_Obat_Grapi.csv');
     }
   };
 
@@ -320,13 +420,34 @@ const ProductsPage: React.FC = () => {
           <h1 className="text-2xl font-bold text-slate-800">Daftar Produk</h1>
           <p className="text-slate-500 text-sm">Kelola inventori obat dan alat kesehatan.</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
-            className="flex items-center gap-2 border-slate-200"
-            onClick={() => setIsImportModalOpen(true)}
+            className="flex items-center gap-1.5 border-slate-200 text-xs"
+            onClick={() => handleExportProducts('xlsx')}
           >
-            <Upload className="w-4 h-4" />
+            <Download className="w-4 h-4 text-emerald-600" />
+            Export Excel
+          </Button>
+          <Button
+            variant="outline"
+            className="flex items-center gap-1.5 border-slate-200 text-xs"
+            onClick={() => handleExportProducts('csv')}
+          >
+            <Download className="w-4 h-4 text-slate-500" />
+            Export CSV
+          </Button>
+          <Button
+            variant="outline"
+            className="flex items-center gap-1.5 border-slate-200 text-xs"
+            onClick={() => {
+              setImportedRows([]);
+              setImportedFileName('');
+              setImportData('');
+              setIsImportModalOpen(true);
+            }}
+          >
+            <Upload className="w-4 h-4 text-blue-600" />
             Import
           </Button>
           <Button
@@ -851,20 +972,47 @@ const ProductsPage: React.FC = () => {
                     return { pricePerUnit: parseFloat(cleanStr) || 0, additionalPrices: [] };
                  };
 
-                 // Simple CSV parser logic for demo
-                 const lines = importData.trim().split('\n');
-                 const data = lines.map(line => {
+                 const parseDateFlexible = (raw?: string): string | null => {
+                    if (!raw || !raw.trim()) return null;
+                    const s = raw.trim();
+                    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+                    const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+                    if (dmy) {
+                       return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+                    }
+                    return null;
+                 };
+
+                 const rawRows = importedRows.length > 0 ? importedRows : parseCsvTextAsRows(importData);
+                 const dataRows = rawRows.filter((cols, idx) => {
+                    if (!cols || cols.length === 0 || !cols[0]?.trim()) return false;
+                    if (idx === 0) {
+                       const firstCol = cols[0].trim().toLowerCase();
+                       if (firstCol === 'nama' || firstCol === 'name' || firstCol === 'nama obat' || firstCol === 'nama_obat' || firstCol === 'produk') {
+                          return false;
+                       }
+                    }
+                    return true;
+                 });
+
+                 if (dataRows.length === 0) {
+                    toast.error('Tidak ada data produk yang valid untuk diimpor.');
+                    return;
+                 }
+
+                 const data = dataRows.map(cols => {
                     const [
                        name, sku, categoryName, barcode,
                        baseUnit, basePrice, 
                        midUnit, midPrice, midConv, 
                        largeUnit, largePrice, largeConv,
-                       stock, supplier, purchasePrice
-                    ] = line.split(',');
+                       stock, supplier, purchasePrice,
+                       batchNumber, expiryDateRaw
+                    ] = cols;
                     
                     const units = [];
                     // 1. Satuan Dasar
-                    const parsedBase = parsePriceString(basePrice);
+                    const parsedBase = parsePriceString(basePrice || '');
                     units.push({
                        unitName: baseUnit?.trim() || 'PCS',
                        pricePerUnit: parsedBase.pricePerUnit,
@@ -875,7 +1023,7 @@ const ProductsPage: React.FC = () => {
 
                     // 2. Satuan Tengah (Strip)
                     if (midUnit && midUnit.trim()) {
-                       const parsedMid = parsePriceString(midPrice);
+                       const parsedMid = parsePriceString(midPrice || '');
                        units.push({
                           unitName: midUnit.trim(),
                           pricePerUnit: parsedMid.pricePerUnit,
@@ -887,7 +1035,7 @@ const ProductsPage: React.FC = () => {
 
                     // 3. Satuan Besar (Box)
                     if (largeUnit && largeUnit.trim()) {
-                       const parsedLarge = parsePriceString(largePrice);
+                       const parsedLarge = parsePriceString(largePrice || '');
                        units.push({
                           unitName: largeUnit.trim(),
                           pricePerUnit: parsedLarge.pricePerUnit,
@@ -905,6 +1053,8 @@ const ProductsPage: React.FC = () => {
                        initialStock: parseFloat(stock) || 0,
                        supplierName: supplier?.trim(),
                        purchasePrice: purchasePrice ? (parseFloat(purchasePrice) || 0) : 0,
+                       batchNumber: batchNumber?.trim() || undefined,
+                       expiryDate: parseDateFlexible(expiryDateRaw),
                        units
                     };
                  });
@@ -919,20 +1069,40 @@ const ProductsPage: React.FC = () => {
         <div className="space-y-6">
             <div className="bg-amber-50 border border-amber-100 p-4 rounded-2xl flex gap-3 text-amber-700 text-sm animate-in fade-in duration-200">
                <Download className="w-5 h-5 shrink-0" />
-               <div className="space-y-1">
-                  <p className="font-bold text-base mb-1">Panduan Import (14-15 Kolom)</p>
+               <div className="space-y-1 flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                     <p className="font-bold text-base">Panduan Import Migrasi Obat (Excel / CSV)</p>
+                     <div className="flex items-center gap-1.5">
+                        <Button
+                           type="button"
+                           variant="outline"
+                           size="sm"
+                           className="h-7 text-[11px] bg-white border-amber-300 text-amber-800 hover:bg-amber-100"
+                           onClick={() => handleDownloadProductTemplate('xlsx')}
+                        >
+                           <Download className="w-3 h-3 mr-1" /> Template Excel
+                        </Button>
+                        <Button
+                           type="button"
+                           variant="outline"
+                           size="sm"
+                           className="h-7 text-[11px] bg-white border-amber-300 text-amber-800 hover:bg-amber-100"
+                           onClick={() => handleDownloadProductTemplate('csv')}
+                        >
+                           <Download className="w-3 h-3 mr-1" /> Template CSV
+                        </Button>
+                     </div>
+                  </div>
                   <p className="opacity-80 leading-relaxed text-[11px]">
-                     Format: <b>Nama, SKU, Kategori, Barcode, Sat1, Harga1, Sat2, Harga2, Isi2, Sat3, Harga3, Isi3, Stok, Supplier, HargaBeli(Opsional)</b>
+                     Format: <b>Nama, SKU, Kategori, Barcode, Sat1, Harga1, Sat2, Harga2, Isi2, Sat3, Harga3, Isi3, Stok, Supplier, HargaBeli, Batch, ExpiredDate</b>
                   </p>
                   <div className="mt-2 p-3 bg-white/60 rounded-xl border border-amber-200 text-[11px] space-y-1">
-                     <p><b>Contoh:</b> Amoxicillin, AMX01, Obat, 89912345, Tablet, 1500, Strip, 14000, 10, Box, 135000, 100, 50, PT. Sehat</p>
-                     <p className="text-emerald-700 font-bold mt-1.5 flex items-center gap-1">🔥 Fitur Multi-Harga Dinamis (Format Kolom Harga):</p>
+                     <p><b>Mendukung Upsert:</b> Jika SKU/Nama obat sudah ada, data akan diperbarui otomatis tanpa duplikat.</p>
+                     <p className="text-emerald-700 font-bold mt-1 flex items-center gap-1">🔥 Multi-Harga Dinamis (Kolom Harga):</p>
                      <p className="text-slate-600 pl-1 leading-relaxed">
-                        Gunakan simbol <b>|</b> dan <b>:</b> untuk menambah variasi harga dinamis.<br />
-                        Format: <code className="bg-white/80 px-1.5 py-0.5 rounded font-mono font-bold text-slate-800 text-[10px]">HargaUtama|NamaHarga1:NominalHarga1|NamaHarga2:NominalHarga2</code><br />
                         Contoh: <code className="bg-white/80 px-1.5 py-0.5 rounded font-mono font-bold text-emerald-800 text-[10px]">1500|Medis:1300|Grosir:1200</code>
                      </p>
-                     <p className="text-amber-600 font-medium pt-1">*Kolom Stok & Supplier bersifat opsional.</p>
+                     <p className="text-amber-600 font-medium pt-0.5">*Kolom Stok, Supplier, HargaBeli, Batch & ExpiredDate bersifat opsional.</p>
                   </div>
                </div>
             </div>
@@ -954,32 +1124,38 @@ const ProductsPage: React.FC = () => {
            </div>
 
            <div className="space-y-2">
-              <label className="text-sm font-bold text-slate-700">Paste Data CSV (14 Kolom) di bawah ini:</label>
+              <label className="text-sm font-bold text-slate-700">Preview / Paste Data CSV (Opsional jika tidak upload file):</label>
               <textarea 
-                className="w-full h-48 rounded-2xl border border-slate-200 bg-slate-50 p-4 font-mono text-[10px] focus:ring-2 focus:ring-emerald-500 focus:outline-none focus:bg-white transition-all"
-                placeholder="Nama,SKU,Kategori,Barcode,Sat1,Harga1,Sat2,Harga2,Isi2,Sat3,Harga3,Isi3&#10;Amoxicillin,AMX01,Obat,89912345,Tablet,1500,Strip,14000,10,Box,135000,100"
+                className="w-full h-36 rounded-2xl border border-slate-200 bg-slate-50 p-4 font-mono text-[10px] focus:ring-2 focus:ring-emerald-500 focus:outline-none focus:bg-white transition-all"
+                placeholder="Nama,SKU,Kategori,Barcode,Sat1,Harga1,Sat2,Harga2,Isi2,Sat3,Harga3,Isi3,Stok,Supplier,HargaBeli&#10;Amoxicillin,AMX01,Obat,89912345,Tablet,1500,Strip,14000,10,Box,135000,100,50,PT. Sehat,1000"
                 value={importData}
-                onChange={(e) => setImportData(e.target.value)}
+                onChange={(e) => {
+                  setImportData(e.target.value);
+                  setImportedRows([]);
+                  setImportedFileName('');
+                }}
               />
            </div>
 
            <div 
-             className="flex items-center justify-center py-10 border-2 border-dashed border-slate-200 rounded-3xl bg-slate-50/50 group hover:border-emerald-500 transition-colors cursor-pointer"
+             className="flex items-center justify-center py-8 border-2 border-dashed border-slate-200 rounded-3xl bg-slate-50/50 group hover:border-emerald-500 transition-colors cursor-pointer"
              onClick={() => fileInputRef.current?.click()}
            >
               <input 
                 type="file" 
                 ref={fileInputRef} 
                 className="hidden" 
-                accept=".csv"
+                accept=".xlsx,.xls,.csv"
                 onChange={handleFileChange}
               />
               <div className="text-center">
-                 <div className="w-16 h-16 bg-white rounded-2xl shadow-sm border border-slate-100 flex items-center justify-center mx-auto mb-4 group-hover:scale-110 transition-transform">
-                    <FileSpreadsheet className="w-8 h-8 text-emerald-600" />
+                 <div className="w-14 h-14 bg-white rounded-2xl shadow-sm border border-slate-100 flex items-center justify-center mx-auto mb-3 group-hover:scale-110 transition-transform">
+                    <FileSpreadsheet className="w-7 h-7 text-emerald-600" />
                  </div>
-                 <p className="text-sm font-bold text-slate-800">Upload File Excel/CSV</p>
-                 <p className="text-xs text-slate-400 mt-1">Hanya mendukung .csv (Max 5MB)</p>
+                 <p className="text-sm font-bold text-slate-800">
+                   {importedFileName ? `File terpilih: ${importedFileName}` : 'Upload File Excel (.xlsx/.xls) atau CSV'}
+                 </p>
+                 <p className="text-xs text-slate-400 mt-1">Mendukung .xlsx, .xls, dan .csv</p>
               </div>
            </div>
         </div>

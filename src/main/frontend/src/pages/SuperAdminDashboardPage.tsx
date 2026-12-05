@@ -15,7 +15,8 @@ import {
   Edit3, 
   AlertTriangle,
   CheckCircle2,
-  XCircle
+  XCircle,
+  KeyRound
 } from 'lucide-react';
 
 interface Tenant {
@@ -43,6 +44,8 @@ const SuperAdminDashboardPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [resetTargetTenant, setResetTargetTenant] = useState<Tenant | null>(null);
+  const [newOwnerPassword, setNewOwnerPassword] = useState('');
 
   const [currentPage, setCurrentPage] = useState(1);
   const entriesPerPage = 10;
@@ -102,6 +105,20 @@ const SuperAdminDashboardPage: React.FC = () => {
     }
   });
 
+  // Reset Owner password mutation
+  const resetPasswordMutation = useMutation({
+    mutationFn: ({ id, newPassword }: { id: string; newPassword: string }) =>
+      api.put(`/super-admin/tenants/${id}/reset-owner-password`, { newPassword }),
+    onSuccess: (res: any) => {
+      alert(res.data?.message || 'Password Owner berhasil direset!');
+      setResetTargetTenant(null);
+      setNewOwnerPassword('');
+    },
+    onError: (error: any) => {
+      alert('Gagal mereset password: ' + (error.response?.data?.message || error.message));
+    }
+  });
+
   const handleOpenEdit = (tenant: Tenant) => {
     setSelectedTenant(tenant);
     setEditPlan(tenant.subscriptionPlan);
@@ -137,6 +154,18 @@ const SuperAdminDashboardPage: React.FC = () => {
     if (confirm(confirmMsg)) {
       suspendMutation.mutate({ id: tenant.id, active: !tenant.active });
     }
+  };
+
+  const handleResetOwnerPassword = () => {
+    if (!resetTargetTenant) return;
+    if (newOwnerPassword.trim().length < 6) {
+      alert('Password baru minimal 6 karakter.');
+      return;
+    }
+    resetPasswordMutation.mutate({
+      id: resetTargetTenant.id,
+      newPassword: newOwnerPassword.trim(),
+    });
   };
 
   // Filter tenants (Exclude 'SYSTEM')
@@ -325,6 +354,7 @@ const SuperAdminDashboardPage: React.FC = () => {
                           <Button 
                             variant="ghost" 
                             size="sm" 
+                            title="Kelola Billing"
                             className="w-8 h-8 p-0 rounded-full hover:bg-slate-100 text-slate-500 hover:text-emerald-600"
                             onClick={() => handleOpenEdit(tenant)}
                           >
@@ -333,6 +363,19 @@ const SuperAdminDashboardPage: React.FC = () => {
                           <Button 
                             variant="ghost" 
                             size="sm" 
+                            title="Reset Password Owner"
+                            className="w-8 h-8 p-0 rounded-full hover:bg-amber-50 text-slate-500 hover:text-amber-600"
+                            onClick={() => {
+                              setResetTargetTenant(tenant);
+                              setNewOwnerPassword('');
+                            }}
+                          >
+                            <KeyRound className="w-4 h-4" />
+                          </Button>
+                          <Button 
+                            variant="ghost" 
+                            size="sm" 
+                            title={tenant.active ? 'Suspend Tenant' : 'Aktifkan Tenant'}
                             className={`w-8 h-8 p-0 rounded-full hover:bg-rose-50 ${
                               tenant.active ? 'text-rose-500' : 'text-slate-400 hover:text-emerald-600'
                             }`}
@@ -485,6 +528,54 @@ const SuperAdminDashboardPage: React.FC = () => {
               type="number"
               value={editPrice}
               onChange={(e) => setEditPrice(Number(e.target.value))}
+            />
+          </div>
+        </div>
+      </Dialog>
+
+      {/* Reset Owner Password Modal Dialog */}
+      <Dialog
+        isOpen={!!resetTargetTenant}
+        onClose={() => {
+          setResetTargetTenant(null);
+          setNewOwnerPassword('');
+        }}
+        title={`Reset Password Owner: ${resetTargetTenant?.name || ''}`}
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setResetTargetTenant(null);
+                setNewOwnerPassword('');
+              }}
+            >
+              Batal
+            </Button>
+            <Button
+              className="bg-amber-600 hover:bg-amber-700 text-white"
+              onClick={handleResetOwnerPassword}
+              disabled={resetPasswordMutation.isPending}
+            >
+              {resetPasswordMutation.isPending ? 'Menyimpan...' : 'Reset Password'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4 py-2">
+          <p className="text-xs text-slate-500 leading-relaxed">
+            Masukkan password sementara baru untuk akun <strong>Owner</strong> tenant{' '}
+            <strong className="text-slate-800">{resetTargetTenant?.id}</strong>. Sampaikan password baru ini ke Owner melalui saluran terverifikasi.
+          </p>
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
+              Password Baru (Minimal 6 Karakter)
+            </label>
+            <Input
+              type="text"
+              placeholder="Contoh: ApotekBaru2026!"
+              value={newOwnerPassword}
+              onChange={(e) => setNewOwnerPassword(e.target.value)}
             />
           </div>
         </div>

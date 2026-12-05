@@ -103,7 +103,10 @@ public class CustomerService {
         }
 
         // Calculate summary metrics
-        long totalCustomersInDb = customerRepository.count();
+        String currentTenant = com.apotek.core.security.TenantContext.getCurrentTenant();
+        long totalCustomersInDb = currentTenant != null
+                ? customerRepository.countByTenantId(currentTenant)
+                : customerRepository.count();
         long activeCount = resultList.stream().filter(c -> c.getTransactionCount() > 0).count();
 
         BigDecimal totalCustomerSpending = resultList.stream()

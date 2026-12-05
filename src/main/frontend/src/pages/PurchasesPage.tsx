@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../api/api';
 import { Button } from '../components/ui/Button';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../components/ui/Table';
@@ -16,10 +16,17 @@ import {
   CheckCircle2, 
   AlertTriangle,
   RefreshCw,
-  Store
+  Store,
+  Upload,
+  Download,
+  FileSpreadsheet
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { useSelector } from 'react-redux';
+import type { RootState } from '../store';
 import { Dialog } from '../components/ui/Dialog';
+import { toast } from '../components/ui/Toast';
+import { readSpreadsheetAsRows, exportObjectsToExcel, exportObjectsToCsv } from '../lib/spreadsheet';
 
 const parseLocalDate = (dateStr: string) => {
   if (!dateStr) return new Date();
@@ -29,15 +36,44 @@ const parseLocalDate = (dateStr: string) => {
 
 interface Purchase {
   id: number;
-  supplier: { name: string };
-  branch: { name: string };
+  supplier: { name: string; code?: string };
+  branch: { id?: number; name: string };
   purchaseDate: string;
+  purchaseTime?: string;
+  dueDate?: string;
   invoiceNumber: string;
   subtotal?: number;
   discountAmount?: number;
   discountPercent?: number;
+  taxAmount?: number;
+  shippingCost?: number;
+  paidAmount?: number;
+  changeAmount?: number;
+  orderNumber?: string;
+  operatorName?: string;
+  paymentMethod?: string;
   totalAmount: number;
   status: string;
+}
+
+interface ParsedPurchaseImportRow {
+  invoiceNumber: string;
+  purchaseDate: string;
+  purchaseTime: string;
+  paymentMethod: string;
+  creditDays: number | null;
+  dueDate: string | null;
+  supplierCode: string;
+  supplierName: string;
+  totalAmount: number;
+  discountPercent: number;
+  discountAmount: number;
+  taxAmount: number;
+  shippingCost: number;
+  paidAmount: number;
+  changeAmount: number;
+  orderNumber: string;
+  operatorName: string;
 }
 
 interface ReorderItem {
@@ -65,11 +101,26 @@ interface SupplierGroup {
 const PurchasesPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { branchId: authBranchId, role } = useSelector((state: RootState) => state.auth);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
   
   const [currentPage, setCurrentPage] = useState(1);
   const entriesPerPage = 10;
+
+  // Import states
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  const [importBranchId, setImportBranchId] = useState<string>('');
+  const [recordDebtOnImport, setRecordDebtOnImport] = useState<boolean>(false);
+  const [parsedImportRows, setParsedImportRows] = useState<ParsedPurchaseImportRow[]>([]);
+  const [importFileName, setImportFileName] = useState<string>('');
+  const importFileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (authBranchId && !importBranchId) {
+      setImportBranchId(authBranchId.toString());
+    }
+  }, [authBranchId]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -185,6 +236,214 @@ const PurchasesPage: React.FC = () => {
     return localGroups && localGroups.some(g => g.supplierId > 0 && g.items.length > 0);
   }, [localGroups]);
 
+  const formatDateDMY = (isoDate?: string) => {
+    if (!isoDate) return '';
+    const d = parseLocalDate(isoDate);
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yyyy = d.getFullYear();
+    return `${dd}-${mm}-${yyyy}`;
+  };
+
+  const parseDateToISO = (raw?: string): string | null => {
+    if (!raw || !raw.trim() || raw.trim() === '-') return null;
+    const s = raw.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+    if (dmy) {
+      return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    }
+    return null;
+  };
+
+  const formatPaymentMethodLabel = (method?: string) => {
+    if (!method) return 'Tunai';
+    const upper = method.toUpperCase();
+    if (upper === 'TRANSFER') return 'Transfer';
+    if (upper === 'HUTANG') return 'Kredit';
+    return 'Tunai';
+  };
+
+  const buildPurchaseExportRows = (list: Purchase[]) => {
+    return list.map((p) => {
+      let nhari = '-';
+      if (p.paymentMethod === 'HUTANG' && p.purchaseDate && p.dueDate) {
+        const diffDays = Math.round(
+          (parseLocalDate(p.dueDate).getTime() - parseLocalDate(p.purchaseDate).getTime()) / (1000 * 60 * 60 * 24)
+        );
+        if (diffDays > 0) nhari = String(diffDays);
+      }
+      return {
+        faktur: p.invoiceNumber || `PO-${p.id}`,
+        tanggal: formatDateDMY(p.purchaseDate),
+        waktu: p.purchaseTime || '00:00:00',
+        tunai_kredit: formatPaymentMethodLabel(p.paymentMethod),
+        nhari,
+        jatuh_tempo: formatDateDMY(p.dueDate || p.purchaseDate),
+        kode_suplier: p.supplier?.code || '',
+        suplier: p.supplier?.name || '',
+        total: Number(p.totalAmount || 0),
+        dikson_persen: Number(p.discountPercent || 0),
+        diskon: Number(p.discountAmount || 0),
+        ppn: Number(p.taxAmount || 0),
+        ongkos: Number(p.shippingCost || 0),
+        bayar: Number(p.paidAmount ?? p.totalAmount ?? 0),
+        kembali: Number(p.changeAmount || 0),
+        no_pesanan: p.orderNumber || `SP/${parseLocalDate(p.purchaseDate).getFullYear()}/${String(p.id).padStart(4, '0')}`,
+        operator: p.operatorName || 'Admin',
+      };
+    });
+  };
+
+  const handleExportPurchases = (format: 'xlsx' | 'csv') => {
+    if (filteredPurchases.length === 0) {
+      toast.error('Tidak ada data pembelian untuk diekspor.');
+      return;
+    }
+    const rows = buildPurchaseExportRows(filteredPurchases);
+    const stamp = new Date().toISOString().split('T')[0];
+    if (format === 'xlsx') {
+      exportObjectsToExcel(rows, `Data_Pembelian_Faktur_${stamp}.xlsx`, 'Pembelian');
+    } else {
+      exportObjectsToCsv(rows, `Data_Pembelian_Faktur_${stamp}.csv`);
+    }
+    toast.success(`Berhasil mengekspor ${rows.length} faktur pembelian ke ${format.toUpperCase()}.`);
+  };
+
+  const handleDownloadPurchaseTemplate = (format: 'xlsx' | 'csv') => {
+    const sample = [
+      {
+        faktur: 'E261122762',
+        tanggal: '23-11-2026',
+        waktu: '06:07:52',
+        tunai_kredit: 'Transfer',
+        nhari: '-',
+        jatuh_tempo: '23-11-2026',
+        kode_suplier: 'SPL001',
+        suplier: 'Pt Carmela Gustavindo',
+        total: 288676.55,
+        dikson_persen: 0.0,
+        diskon: 0.0,
+        ppn: 28607.59,
+        ongkos: 0.0,
+        bayar: 288700.0,
+        kembali: 23.45,
+        no_pesanan: 'NSP0008',
+        operator: 'Master',
+      },
+    ];
+    if (format === 'xlsx') {
+      exportObjectsToExcel(sample, 'Template_Import_Pembelian_Faktur.xlsx', 'Template Pembelian');
+    } else {
+      exportObjectsToCsv(sample, 'Template_Import_Pembelian_Faktur.csv');
+    }
+  };
+
+  const handleImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const rows = await readSpreadsheetAsRows(file);
+      if (rows.length === 0) {
+        toast.error('File kosong.');
+        return;
+      }
+
+      const firstRow = rows[0].map((c) => c.toLowerCase().trim());
+      const hasHeader = firstRow.includes('faktur') || firstRow.includes('suplier') || firstRow.includes('supplier');
+      const headerIdx = (names: string[], fallbackIdx: number) => {
+        if (!hasHeader) return fallbackIdx;
+        for (const n of names) {
+          const idx = firstRow.indexOf(n);
+          if (idx !== -1) return idx;
+        }
+        return fallbackIdx;
+      };
+
+      const dataRows = hasHeader ? rows.slice(1) : rows;
+      const toNum = (v?: string) => {
+        if (!v || v === '-') return 0;
+        const cleaned = v.replace(/,/g, '').trim();
+        const n = parseFloat(cleaned);
+        return isNaN(n) ? 0 : n;
+      };
+
+      const parsed: ParsedPurchaseImportRow[] = dataRows
+        .filter((cols) => cols && cols.length > 0 && cols[headerIdx(['faktur', 'no_faktur', 'invoice'], 0)]?.trim())
+        .map((cols) => {
+          const faktur = cols[headerIdx(['faktur', 'no_faktur', 'invoice'], 0)] || '';
+          const tanggalRaw = cols[headerIdx(['tanggal', 'tgl'], 1)] || '';
+          const waktu = cols[headerIdx(['waktu', 'jam'], 2)] || '';
+          const tunaiKredit = cols[headerIdx(['tunai_kredit', 'metode', 'pembayaran'], 3)] || 'Tunai';
+          const nhariRaw = cols[headerIdx(['nhari', 'hari'], 4)] || '-';
+          const jatuhTempoRaw = cols[headerIdx(['jatuh_tempo'], 5)] || '';
+          const kodeSuplier = cols[headerIdx(['kode_suplier', 'kode_supplier'], 6)] || '';
+          const suplier = cols[headerIdx(['suplier', 'supplier'], 7)] || '';
+          const total = toNum(cols[headerIdx(['total'], 8)]);
+          const diskonPersen = toNum(cols[headerIdx(['dikson_persen', 'diskon_persen'], 9)]);
+          const diskon = toNum(cols[headerIdx(['diskon'], 10)]);
+          const ppn = toNum(cols[headerIdx(['ppn'], 11)]);
+          const ongkos = toNum(cols[headerIdx(['ongkos'], 12)]);
+          const bayar = toNum(cols[headerIdx(['bayar'], 13)]);
+          const kembali = toNum(cols[headerIdx(['kembali'], 14)]);
+          const noPesanan = cols[headerIdx(['no_pesanan', 'no_sp'], 15)] || '';
+          const operator = cols[headerIdx(['operator'], 16)] || '';
+
+          const nhariNum = parseInt(nhariRaw, 10);
+          return {
+            invoiceNumber: faktur.trim(),
+            purchaseDate: parseDateToISO(tanggalRaw) || new Date().toISOString().split('T')[0],
+            purchaseTime: waktu.trim(),
+            paymentMethod: tunaiKredit.trim(),
+            creditDays: isNaN(nhariNum) ? null : nhariNum,
+            dueDate: parseDateToISO(jatuhTempoRaw),
+            supplierCode: kodeSuplier.trim(),
+            supplierName: suplier.trim(),
+            totalAmount: total,
+            discountPercent: diskonPersen,
+            discountAmount: diskon,
+            taxAmount: ppn,
+            shippingCost: ongkos,
+            paidAmount: bayar,
+            changeAmount: kembali,
+            orderNumber: noPesanan.trim(),
+            operatorName: operator.trim(),
+          };
+        });
+
+      setParsedImportRows(parsed);
+      setImportFileName(file.name);
+      toast.success(`Berhasil membaca ${parsed.length} faktur dari "${file.name}".`);
+    } catch (err: any) {
+      toast.error('Gagal membaca file: ' + (err?.message || 'Format tidak didukung'));
+    } finally {
+      if (importFileInputRef.current) importFileInputRef.current.value = '';
+    }
+  };
+
+  const bulkImportMutation = useMutation({
+    mutationFn: async () => {
+      if (!importBranchId) throw new Error('Pilih cabang penerima terlebih dahulu.');
+      const res = await api.post(
+        `/purchases/bulk-import?branchId=${importBranchId}&recordDebt=${recordDebtOnImport}`,
+        parsedImportRows
+      );
+      return res.data;
+    },
+    onSuccess: (res: any) => {
+      queryClient.invalidateQueries({ queryKey: ['purchases'] });
+      queryClient.invalidateQueries({ queryKey: ['suppliers'] });
+      queryClient.invalidateQueries({ queryKey: ['debts'] });
+      toast.success(`Import selesai: ${res.importedCount} baru, ${res.updatedCount} diperbarui.`);
+      setIsImportOpen(false);
+      setParsedImportRows([]);
+      setImportFileName('');
+    },
+    onError: (err: any) => {
+      toast.error('Gagal import faktur: ' + (err?.response?.data?.message || err.message));
+    },
+  });
+
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -192,13 +451,44 @@ const PurchasesPage: React.FC = () => {
           <h1 className="text-2xl font-bold text-slate-800">Riwayat Pembelian</h1>
           <p className="text-slate-500 text-sm">Kelola pengadaan barang dari supplier.</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            className="flex items-center gap-1.5 border-slate-200 text-xs"
+            onClick={() => handleExportPurchases('xlsx')}
+          >
+            <Download className="w-4 h-4 text-emerald-600" />
+            Export Excel
+          </Button>
+          <Button
+            variant="outline"
+            className="flex items-center gap-1.5 border-slate-200 text-xs"
+            onClick={() => handleExportPurchases('csv')}
+          >
+            <Download className="w-4 h-4 text-slate-500" />
+            Export CSV
+          </Button>
+          <Button
+            variant="outline"
+            className="flex items-center gap-1.5 border-slate-200 text-xs"
+            onClick={() => {
+              setParsedImportRows([]);
+              setImportFileName('');
+              if (!importBranchId && branches && branches.length > 0) {
+                setImportBranchId(branches[0].id.toString());
+              }
+              setIsImportOpen(true);
+            }}
+          >
+            <Upload className="w-4 h-4 text-blue-600" />
+            Import Faktur
+          </Button>
           <Button 
-            className="flex items-center gap-2 bg-emerald-50 text-emerald-600 border border-emerald-100 hover:bg-emerald-100 shadow-sm font-bold"
+            className="flex items-center gap-2 bg-emerald-50 text-emerald-600 border border-emerald-100 hover:bg-emerald-100 shadow-sm font-bold text-xs"
             onClick={() => setIsReorderOpen(true)}
           >
             <Sparkles className="w-4 h-4 text-emerald-500 animate-pulse" />
-            Rekomendasi Otomatis (Auto-PO)
+            Auto-PO
           </Button>
           <Button 
             className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 shadow-lg shadow-emerald-100 font-bold"
@@ -245,83 +535,146 @@ const PurchasesPage: React.FC = () => {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>No. Invoice / ID</TableHead>
-                <TableHead>Supplier</TableHead>
-                <TableHead>Tanggal</TableHead>
-                <TableHead>Cabang</TableHead>
-                <TableHead>Total</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead className="whitespace-nowrap">Faktur</TableHead>
+                <TableHead className="whitespace-nowrap">Tanggal</TableHead>
+                <TableHead className="whitespace-nowrap">Waktu</TableHead>
+                <TableHead className="whitespace-nowrap">Tunai/Kredit</TableHead>
+                <TableHead className="whitespace-nowrap text-center">N.Hari</TableHead>
+                <TableHead className="whitespace-nowrap">Jatuh Tempo</TableHead>
+                <TableHead className="whitespace-nowrap">Kode Suplier</TableHead>
+                <TableHead className="whitespace-nowrap">Suplier</TableHead>
+                <TableHead className="whitespace-nowrap text-right">Total</TableHead>
+                <TableHead className="whitespace-nowrap text-right">Diskon (%)</TableHead>
+                <TableHead className="whitespace-nowrap text-right">Diskon</TableHead>
+                <TableHead className="whitespace-nowrap text-right">PPN</TableHead>
+                <TableHead className="whitespace-nowrap text-right">Ongkos</TableHead>
+                <TableHead className="whitespace-nowrap text-right">Bayar</TableHead>
+                <TableHead className="whitespace-nowrap text-right">Kembali</TableHead>
+                <TableHead className="whitespace-nowrap">No. Pesanan</TableHead>
+                <TableHead className="whitespace-nowrap">Operator</TableHead>
+                <TableHead className="whitespace-nowrap">Cabang</TableHead>
+                <TableHead className="whitespace-nowrap">Status</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="h-32 text-center text-slate-400">
+                  <TableCell colSpan={19} className="h-32 text-center text-slate-400">
                     Memuat data...
                   </TableCell>
                 </TableRow>
               ) : purchases?.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="h-32 text-center text-slate-400">
+                  <TableCell colSpan={19} className="h-32 text-center text-slate-400">
                     Belum ada riwayat pembelian.
                   </TableCell>
                 </TableRow>
               ) : filteredPurchases.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="h-32 text-center text-slate-400 italic">
+                  <TableCell colSpan={19} className="h-32 text-center text-slate-400 italic">
                     Tidak ditemukan riwayat pembelian untuk pencarian "{searchQuery}".
                   </TableCell>
                 </TableRow>
               ) : (
-                currentEntries.map((purchase, index) => (
+                currentEntries.map((purchase, index) => {
+                  let nhari = '-';
+                  if (purchase.paymentMethod === 'HUTANG' && purchase.purchaseDate && purchase.dueDate) {
+                    const diffDays = Math.round(
+                      (parseLocalDate(purchase.dueDate).getTime() - parseLocalDate(purchase.purchaseDate).getTime()) / (1000 * 60 * 60 * 24)
+                    );
+                    if (diffDays > 0) nhari = String(diffDays);
+                  }
+                  const spDisplay = purchase.orderNumber || `SP/${parseLocalDate(purchase.purchaseDate).getFullYear()}/${String(purchase.id).padStart(4, '0')}`;
+
+                  return (
                   <motion.tr 
                     key={purchase.id}
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: index * 0.05 }}
+                    transition={{ delay: index * 0.03 }}
                     className="cursor-pointer hover:bg-slate-50 transition-colors border-b border-slate-50 last:border-0"
                     onClick={() => navigate(`/dashboard/purchasing/${purchase.id}`)}
                   >
-                    <TableCell>
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 bg-emerald-50 rounded-lg flex items-center justify-center shrink-0">
-                          <ShoppingBag className="w-5 h-5 text-emerald-600" />
+                    <TableCell className="whitespace-nowrap">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 bg-emerald-50 rounded-lg flex items-center justify-center shrink-0">
+                          <ShoppingBag className="w-4 h-4 text-emerald-600" />
                         </div>
                         <div className="min-w-0">
-                          <p className="font-bold text-slate-800">{purchase.invoiceNumber || `PO-${purchase.id}`}</p>
-                          <p className="text-xs text-slate-500">#{purchase.id}</p>
+                          <p className="font-bold text-slate-800 font-mono text-xs">{purchase.invoiceNumber || `PO-${purchase.id}`}</p>
+                          <p className="text-[10px] text-slate-400">#{purchase.id}</p>
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1.5 text-sm text-slate-600 font-medium">
-                        <Truck className="w-3.5 h-3.5 text-slate-400" />
-                        {purchase.supplier?.name}
+                    <TableCell className="whitespace-nowrap text-xs text-slate-600 font-mono">
+                      <div className="flex items-center gap-1">
+                        <Calendar className="w-3 h-3 text-slate-400" />
+                        {formatDateDMY(purchase.purchaseDate)}
                       </div>
                     </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1.5 text-sm text-slate-500">
-                        <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                        {parseLocalDate(purchase.purchaseDate).toLocaleDateString('id-ID')}
+                    <TableCell className="whitespace-nowrap text-xs text-slate-500 font-mono">
+                      {purchase.purchaseTime || '-'}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        purchase.paymentMethod === 'HUTANG'
+                          ? 'bg-rose-50 text-rose-600 border-rose-200'
+                          : purchase.paymentMethod === 'TRANSFER'
+                            ? 'bg-blue-50 text-blue-600 border-blue-200'
+                            : 'bg-emerald-50 text-emerald-600 border-emerald-200'
+                      }`}>
+                        {formatPaymentMethodLabel(purchase.paymentMethod)}
+                      </span>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-xs text-center font-mono text-slate-600">
+                      {nhari}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-xs text-slate-600 font-mono">
+                      {formatDateDMY(purchase.dueDate || purchase.purchaseDate)}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-xs font-mono text-slate-500">
+                      {purchase.supplier?.code || '-'}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
+                        <Truck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        {purchase.supplier?.name || '-'}
                       </div>
                     </TableCell>
-                    <TableCell className="text-sm text-slate-600">
-                      {purchase.branch?.name}
-                    </TableCell>
-                    <TableCell className="font-bold text-slate-800">
-                      <div className="flex flex-col">
-                        <div className="flex items-center gap-1.5 font-mono">
-                          <CreditCard className="w-3.5 h-3.5 text-emerald-500" />
-                          Rp {purchase.totalAmount.toLocaleString()}
-                        </div>
-                        {purchase.discountAmount && purchase.discountAmount > 0 ? (
-                          <span className="text-[10px] text-rose-500 font-semibold font-mono pl-5">
-                            Hemat Rp {purchase.discountAmount.toLocaleString()} {purchase.discountPercent ? `(${purchase.discountPercent}%)` : ''}
-                          </span>
-                        ) : null}
+                    <TableCell className="whitespace-nowrap text-right font-bold text-slate-800 font-mono text-xs">
+                      <div className="flex items-center justify-end gap-1">
+                        <CreditCard className="w-3 h-3 text-emerald-500 shrink-0" />
+                        Rp {Number(purchase.totalAmount || 0).toLocaleString('id-ID')}
                       </div>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="whitespace-nowrap text-right font-mono text-xs text-slate-600">
+                      {Number(purchase.discountPercent || 0)}%
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right font-mono text-xs text-rose-600">
+                      Rp {Number(purchase.discountAmount || 0).toLocaleString('id-ID')}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right font-mono text-xs text-slate-600">
+                      Rp {Number(purchase.taxAmount || 0).toLocaleString('id-ID')}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right font-mono text-xs text-slate-600">
+                      Rp {Number(purchase.shippingCost || 0).toLocaleString('id-ID')}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right font-mono text-xs text-emerald-700 font-semibold">
+                      Rp {Number(purchase.paidAmount ?? purchase.totalAmount ?? 0).toLocaleString('id-ID')}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right font-mono text-xs text-slate-500">
+                      Rp {Number(purchase.changeAmount || 0).toLocaleString('id-ID')}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-xs font-mono text-slate-700 font-semibold">
+                      {spDisplay}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-xs text-slate-600">
+                      {purchase.operatorName || '-'}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-xs text-slate-600">
+                      {purchase.branch?.name || '-'}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
                       <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
                         purchase.status === 'RECEIVED' 
                           ? 'bg-emerald-50 text-emerald-600 border-emerald-100'
@@ -331,7 +684,8 @@ const PurchasesPage: React.FC = () => {
                       </span>
                     </TableCell>
                   </motion.tr>
-                ))
+                  );
+                })
               )}
             </TableBody>
           </Table>
@@ -506,6 +860,147 @@ const PurchasesPage: React.FC = () => {
                   </div>
                 );
               })}
+            </div>
+          )}
+        </div>
+      </Dialog>
+
+      {/* Modal Import Faktur Pembelian (Excel / CSV) */}
+      <Dialog
+        isOpen={isImportOpen}
+        onClose={() => setIsImportOpen(false)}
+        title="Import Data Pembelian Faktur (Excel / CSV)"
+        size="lg"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setIsImportOpen(false)}>Batal</Button>
+            <Button
+              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              disabled={bulkImportMutation.isPending || parsedImportRows.length === 0 || !importBranchId}
+              onClick={() => bulkImportMutation.mutate()}
+            >
+              {bulkImportMutation.isPending ? 'Mengimpor...' : `Proses Import (${parsedImportRows.length} Faktur)`}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-5">
+          <div className="bg-amber-50 border border-amber-200 p-4 rounded-2xl space-y-2 text-amber-800 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-bold text-sm">Format Kolom Faktur Pembelian (17 Kolom)</p>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-[11px] bg-white border-amber-300 text-amber-800 hover:bg-amber-100"
+                  onClick={() => handleDownloadPurchaseTemplate('xlsx')}
+                >
+                  <Download className="w-3 h-3 mr-1" /> Template Excel
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-[11px] bg-white border-amber-300 text-amber-800 hover:bg-amber-100"
+                  onClick={() => handleDownloadPurchaseTemplate('csv')}
+                >
+                  <Download className="w-3 h-3 mr-1" /> Template CSV
+                </Button>
+              </div>
+            </div>
+            <p className="font-mono text-[10px] bg-white/70 p-2 rounded-lg border border-amber-200 overflow-x-auto">
+              faktur, tanggal, waktu, tunai_kredit, nhari, jatuh_tempo, kode_suplier, suplier, total, dikson_persen, diskon, ppn, ongkos, bayar, kembali, no_pesanan, operator
+            </p>
+            <p className="text-[11px]">
+              *Supplier baru akan dibuat otomatis jika belum terdaftar. Nomor faktur yang sama pada cabang yang sama akan diperbarui (upsert).
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700">Pilih Cabang Tujuan</label>
+              <select
+                value={importBranchId}
+                onChange={(e) => setImportBranchId(e.target.value)}
+                disabled={role !== 'ADMIN' && role !== 'OWNER' && !!authBranchId}
+                className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-50"
+              >
+                <option value="">-- Pilih Cabang --</option>
+                {branches?.map((b) => (
+                  <option key={b.id} value={b.id.toString()}>{b.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-end pb-2">
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={recordDebtOnImport}
+                  onChange={(e) => setRecordDebtOnImport(e.target.checked)}
+                  className="w-4 h-4 rounded accent-emerald-600"
+                />
+                Catat ke Hutang Pembelian jika metode Kredit/Hutang
+              </label>
+            </div>
+          </div>
+
+          <div
+            className="flex items-center justify-center py-8 border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/50 hover:border-emerald-500 transition-colors cursor-pointer"
+            onClick={() => importFileInputRef.current?.click()}
+          >
+            <input
+              type="file"
+              ref={importFileInputRef}
+              className="hidden"
+              accept=".xlsx,.xls,.csv"
+              onChange={handleImportFileChange}
+            />
+            <div className="text-center">
+              <div className="w-12 h-12 bg-white rounded-xl shadow-sm border border-slate-100 flex items-center justify-center mx-auto mb-2.5">
+                <FileSpreadsheet className="w-6 h-6 text-emerald-600" />
+              </div>
+              <p className="text-sm font-bold text-slate-800">
+                {importFileName ? `File terpilih: ${importFileName}` : 'Upload File Excel (.xlsx/.xls) atau CSV'}
+              </p>
+              <p className="text-xs text-slate-400 mt-0.5">Mendukung .xlsx, .xls, dan .csv</p>
+            </div>
+          </div>
+
+          {parsedImportRows.length > 0 && (
+            <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-700">
+                Preview Data ({parsedImportRows.length} faktur siap diimpor, menampilkan 5 baris pertama)
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
+                    <tr>
+                      <th className="px-3 py-2">Faktur</th>
+                      <th className="px-3 py-2">Tanggal</th>
+                      <th className="px-3 py-2">Supplier</th>
+                      <th className="px-3 py-2">Metode</th>
+                      <th className="px-3 py-2 text-right">Total</th>
+                      <th className="px-3 py-2">No. SP</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {parsedImportRows.slice(0, 5).map((r, i) => (
+                      <tr key={i} className="hover:bg-slate-50/50">
+                        <td className="px-3 py-2 font-mono font-bold text-slate-800">{r.invoiceNumber}</td>
+                        <td className="px-3 py-2 text-slate-600">{r.purchaseDate}</td>
+                        <td className="px-3 py-2 text-slate-700">{r.supplierName}</td>
+                        <td className="px-3 py-2 text-slate-600">{r.paymentMethod}</td>
+                        <td className="px-3 py-2 text-right font-mono font-bold text-emerald-700">
+                          Rp {r.totalAmount.toLocaleString('id-ID')}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-slate-500">{r.orderNumber || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>

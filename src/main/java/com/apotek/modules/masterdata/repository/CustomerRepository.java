@@ -13,6 +13,8 @@ import java.util.List;
 @Repository
 public interface CustomerRepository extends JpaRepository<Customer, Long> {
 
+    long countByTenantId(String tenantId);
+
     @Query("SELECT new com.apotek.modules.masterdata.dto.CustomerSpendingDTO(" +
            "c.id, c.name, c.phone, c.address, c.email, c.active, " +
            "COUNT(s.id), " +

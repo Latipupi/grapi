@@ -15,6 +15,8 @@ public class ProductImportDTO {
     private String description;
     private BigDecimal initialStock;
     private BigDecimal purchasePrice;
+    private String batchNumber;
+    private java.time.LocalDate expiryDate;
     private List<UnitDTO> units;
 
     @Data

@@ -22,10 +22,16 @@ public class Supplier {
     @Column(nullable = false)
     private String name;
 
+    @Column(name = "code", length = 50)
+    private String code;
+
     private String address;
     private String phone;
     private String email;
     private String pic;
+
+    @Column(name = "expiry_return_months")
+    private Integer expiryReturnMonths = 3;
 
     @Column(name = "is_active")
     private boolean active = true;
@@ -43,6 +49,8 @@ public class Supplier {
     public void setId(Long id) { this.id = id; }
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
+    public String getCode() { return code; }
+    public void setCode(String code) { this.code = code; }
     public String getAddress() { return address; }
     public void setAddress(String address) { this.address = address; }
     public String getPhone() { return phone; }
@@ -51,6 +59,8 @@ public class Supplier {
     public void setEmail(String email) { this.email = email; }
     public String getPic() { return pic; }
     public void setPic(String pic) { this.pic = pic; }
+    public Integer getExpiryReturnMonths() { return expiryReturnMonths != null ? expiryReturnMonths : 3; }
+    public void setExpiryReturnMonths(Integer expiryReturnMonths) { this.expiryReturnMonths = expiryReturnMonths != null ? expiryReturnMonths : 3; }
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
     public String getTenantId() { return tenantId; }

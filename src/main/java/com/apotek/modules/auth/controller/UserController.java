@@ -31,11 +31,13 @@ public class UserController {
         String tenantId = com.apotek.core.security.TenantContext.getCurrentTenant();
         Tenant tenant = tenantRepository.findById(tenantId).orElse(null);
         if (tenant != null) {
-            long currentUsers = userRepository.count();
+            long currentUsers = userRepository.countByTenantId(tenantId);
             if (currentUsers >= tenant.getMaxUsers()) {
                 return ResponseEntity.badRequest().body(new ErrorResponse("Batas jumlah pengguna untuk paket langganan Apotek Anda telah tercapai (maksimal " + tenant.getMaxUsers() + " user). Silakan upgrade paket."));
             }
         }
+        user.setId(null);
+        user.setTenantId(tenantId);
         user.setPassword(passwordEncoder.encode(user.getPassword()));
         User savedUser = userRepository.save(user);
         return ResponseEntity.ok(savedUser);

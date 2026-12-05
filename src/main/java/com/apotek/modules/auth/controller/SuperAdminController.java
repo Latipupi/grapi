@@ -5,14 +5,15 @@ import com.apotek.modules.auth.repository.*;
 import lombok.Builder;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/super-admin")
@@ -20,6 +21,8 @@ import java.util.List;
 public class SuperAdminController {
 
     private final TenantRepository tenantRepository;
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
 
     private void validateSuperAdmin() {
         String currentTenant = com.apotek.core.security.TenantContext.getCurrentTenant();
@@ -112,6 +115,42 @@ public class SuperAdminController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
+    @PutMapping("/tenants/{id}/reset-owner-password")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OWNER')")
+    public ResponseEntity<?> resetOwnerPassword(
+            @PathVariable String id,
+            @RequestBody ResetPasswordRequest request
+    ) {
+        validateSuperAdmin();
+        if ("SYSTEM".equals(id)) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Tidak dapat mereset akun SYSTEM dari endpoint ini."));
+        }
+        if (request.getNewPassword() == null || request.getNewPassword().trim().length() < 6) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Password baru minimal 6 karakter."));
+        }
+        if (!tenantRepository.existsById(id)) {
+            return ResponseEntity.notFound().build();
+        }
+
+        String previousTenant = com.apotek.core.security.TenantContext.getCurrentTenant();
+        try {
+            com.apotek.core.security.TenantContext.setCurrentTenant(id);
+            List<User> owners = userRepository.findByTenantIdAndRole(id, Role.OWNER);
+            if (owners.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("message", "Akun Owner untuk tenant '" + id + "' tidak ditemukan."));
+            }
+            User owner = owners.get(0);
+            owner.setPassword(passwordEncoder.encode(request.getNewPassword().trim()));
+            userRepository.save(owner);
+            return ResponseEntity.ok(Map.of(
+                    "message", "Password Owner (" + owner.getUsername() + ") berhasil direset.",
+                    "username", owner.getUsername()
+            ));
+        } finally {
+            com.apotek.core.security.TenantContext.setCurrentTenant(previousTenant);
+        }
+    }
+
     @Data
     @Builder
     public static class SuperAdminStats {
@@ -130,5 +169,10 @@ public class SuperAdminController {
         private int maxBranches;
         private BigDecimal price;
         private boolean active;
+    }
+
+    @Data
+    public static class ResetPasswordRequest {
+        private String newPassword;
     }
 }

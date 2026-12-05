@@ -41,10 +41,12 @@ public class SupplierController {
         return supplierRepository.findById(id)
                 .map(supplier -> {
                     supplier.setName(details.getName());
+                    supplier.setCode(details.getCode());
                     supplier.setAddress(details.getAddress());
                     supplier.setPhone(details.getPhone());
                     supplier.setEmail(details.getEmail());
                     supplier.setPic(details.getPic());
+                    supplier.setExpiryReturnMonths(details.getExpiryReturnMonths());
                     supplier.setActive(details.isActive());
                     return ResponseEntity.ok(supplierRepository.save(supplier));
                 })

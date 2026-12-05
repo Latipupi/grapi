@@ -18,4 +18,10 @@ public interface PurchaseRepository extends JpaRepository<Purchase, Long> {
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"supplier", "branch", "details", "details.product"})
     @org.springframework.data.jpa.repository.Query("SELECT p FROM Purchase p WHERE p.id = :id")
     java.util.Optional<Purchase> findByIdWithDetails(@org.springframework.data.repository.query.Param("id") Long id);
+
+    @EntityGraph(attributePaths = {"supplier", "branch", "details", "details.product"})
+    List<Purchase> findByStatusOrderByPurchaseDateDesc(String status);
+
+    @EntityGraph(attributePaths = {"supplier", "branch", "details", "details.product"})
+    List<Purchase> findByBranchIdAndStatusOrderByPurchaseDateDesc(Long branchId, String status);
 }

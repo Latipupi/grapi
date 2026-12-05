@@ -5,11 +5,18 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
 import java.security.Key;
+import java.security.SecureRandom;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
@@ -20,11 +27,55 @@ import com.apotek.modules.auth.model.User;
 @Service
 public class JwtService {
 
-    @Value("${application.security.jwt.secret-key:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}")
+    private static final Logger log = LoggerFactory.getLogger(JwtService.class);
+
+    private final Environment environment;
+
+    @Value("${application.security.jwt.secret-key:}")
     private String secretKey;
 
     @Value("${application.security.jwt.expiration:86400000}") // 24 hours
     private long jwtExpiration;
+
+    private Key signingKey;
+
+    public JwtService(Environment environment) {
+        this.environment = environment;
+    }
+
+    @PostConstruct
+    void initSigningKey() {
+        boolean isProd = environment != null && Arrays.stream(environment.getActiveProfiles())
+                .anyMatch(p -> p.equalsIgnoreCase("prod") || p.equalsIgnoreCase("production"));
+
+        if (secretKey == null || secretKey.isBlank()) {
+            if (isProd) {
+                throw new IllegalStateException(
+                        "JWT_SECRET (application.security.jwt.secret-key) wajib diset pada environment produksi!"
+                );
+            }
+            byte[] randomBytes = new byte[32];
+            new SecureRandom().nextBytes(randomBytes);
+            this.secretKey = Base64.getEncoder().encodeToString(randomBytes);
+            this.signingKey = Keys.hmacShaKeyFor(randomBytes);
+            log.warn("JWT_SECRET belum diset. Menggunakan kunci acak sementara (ephemeral) untuk mode development. "
+                    + "Set environment variable JWT_SECRET (Base64 >= 256-bit) untuk produksi!");
+            return;
+        }
+
+        byte[] keyBytes;
+        try {
+            keyBytes = Decoders.BASE64.decode(secretKey.trim());
+        } catch (Exception e) {
+            throw new IllegalStateException("Format JWT_SECRET tidak valid. Harus berupa string Base64 minimal 32 byte (256-bit).", e);
+        }
+
+        if (keyBytes.length < 32) {
+            throw new IllegalStateException("Panjang JWT_SECRET terlalu pendek (" + keyBytes.length + " byte). Minimal 32 byte (256-bit) untuk HS256.");
+        }
+
+        this.signingKey = Keys.hmacShaKeyFor(keyBytes);
+    }
 
     public String extractUsername(String token) {
         return extractClaim(token, Claims::getSubject);
@@ -81,7 +132,9 @@ public class JwtService {
     }
 
     private Key getSignInKey() {
-        byte[] keyBytes = Decoders.BASE64.decode(secretKey);
-        return Keys.hmacShaKeyFor(keyBytes);
+        if (this.signingKey == null) {
+            initSigningKey();
+        }
+        return this.signingKey;
     }
 }

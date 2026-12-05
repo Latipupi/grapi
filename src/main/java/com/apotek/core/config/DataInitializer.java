@@ -12,20 +12,26 @@ import com.apotek.modules.inventory.repository.InventoryRepository;
 import com.apotek.modules.inventory.model.InventoryBatch;
 import com.apotek.modules.inventory.repository.InventoryBatchRepository;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 import java.util.List;
 
 @Configuration
 @RequiredArgsConstructor
 public class DataInitializer {
+
+    private static final Logger log = LoggerFactory.getLogger(DataInitializer.class);
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -33,6 +39,9 @@ public class DataInitializer {
     private final TenantRepository tenantRepository;
     private final InventoryRepository inventoryRepository;
     private final InventoryBatchRepository inventoryBatchRepository;
+
+    @Value("${application.admin.initial-password:}")
+    private String adminInitialPassword;
 
     @Bean
     public CommandLineRunner initData() {
@@ -51,51 +60,41 @@ public class DataInitializer {
                         .whatsappNumber("6285221081755")
                         .build();
                 tenantRepository.save(tenant);
-                System.out.println("Default tenant created: SYSTEM");
+                log.info("Default tenant created: SYSTEM");
             } else {
                 // Update nomor WhatsApp ke nomor baru Anda jika masih menggunakan nomor bawaan lama
                 Tenant systemTenant = tenantRepository.findById("SYSTEM").get();
                 if ("628123456789".equals(systemTenant.getWhatsappNumber())) {
                     systemTenant.setWhatsappNumber("6285221081755");
                     tenantRepository.save(systemTenant);
-                    System.out.println("Updated SYSTEM tenant default WhatsApp number to: 6285221081755");
+                    log.info("Updated SYSTEM tenant default WhatsApp number.");
                 }
             }
 
-            // 2. Check / Create user admin secara independen
+            // 2. Check / Create user admin secara independen (gunakan ADMIN_INITIAL_PASSWORD dari env)
             if (userRepository.findByUsername("admin").isEmpty()) {
+                String passwordToUse = adminInitialPassword;
+                if (passwordToUse == null || passwordToUse.isBlank()) {
+                    byte[] randomBytes = new byte[18];
+                    new SecureRandom().nextBytes(randomBytes);
+                    passwordToUse = Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes);
+                    log.warn("ADMIN_INITIAL_PASSWORD tidak diset. Akun 'admin' dibuat dengan password acak satu kali. "
+                            + "Set env ADMIN_INITIAL_PASSWORD sebelum inisialisasi pertama atau reset via database.");
+                }
                 User admin = User.builder()
                         .username("admin")
                         .tenantId("SYSTEM")
-                        .password(passwordEncoder.encode("gr4p!1122334455"))
+                        .password(passwordEncoder.encode(passwordToUse))
                         .email("admin@apotek.com")
                         .fullName("Administrator")
                         .role(Role.ADMIN)
                         .build();
                 userRepository.save(admin);
-                System.out.println("Default admin user created with password gr4p!1122334455");
-            }
-
-            // Print all branches for diagnostic purposes
-            List<Branch> branches = branchRepository.findAll();
-            System.out.println("DIAGNOSTIC: Existing branches in database: " + branches.size());
-            for (Branch b : branches) {
-                System.out.println(
-                        "DIAGNOSTIC: Branch ID: " + b.getId() + ", Name: " + b.getName() + ", Active: " + b.isActive());
-            }
-
-            // Print all users for diagnostic purposes
-            List<User> users = userRepository.findAll();
-            System.out.println("DIAGNOSTIC: Existing users in database: " + users.size());
-            for (User u : users) {
-                System.out.println("DIAGNOSTIC: User ID: " + u.getId() + ", Username: " + u.getUsername() + ", Role: "
-                        + u.getRole() + ", Branch ID: " + u.getBranchId());
+                log.info("Default admin user created for tenant SYSTEM.");
             }
 
             // 3. Database Healing: Auto-synchronize inventory stockQuantity with detailed inventory_batches
-            System.out.println("==================================================");
-            System.out.println("HEALING ENGINE: Synchronizing inventory stock with batches...");
-            System.out.println("==================================================");
+            log.info("HEALING ENGINE: Synchronizing inventory stock with batches...");
             List<Inventory> allInventory = inventoryRepository.findAll();
             for (Inventory inv : allInventory) {
                 List<InventoryBatch> batches = inventoryBatchRepository.findByBranchIdAndProductIdOrderByExpiryDateAsc(

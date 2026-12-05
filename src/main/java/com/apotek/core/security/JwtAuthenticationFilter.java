@@ -1,5 +1,7 @@
 package com.apotek.core.security;
 
+import com.apotek.modules.auth.model.Tenant;
+import com.apotek.modules.auth.repository.TenantRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -15,6 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.time.LocalDateTime;
 
 @Component
 @RequiredArgsConstructor
@@ -22,6 +25,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
     private final UserDetailsService userDetailsService;
+    private final TenantRepository tenantRepository;
 
     @Override
     protected void doFilterInternal(
@@ -37,6 +41,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
         jwt = authHeader.substring(7);
+        boolean blockedBySubscription = false;
         try {
             username = jwtService.extractUsername(jwt);
             String tenantId = jwtService.extractTenantId(jwt);
@@ -46,6 +51,32 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
                 UserDetails userDetails = this.userDetailsService.loadUserByUsername(username);
                 if (jwtService.isTokenValid(jwt, userDetails)) {
+                    // Enforce backend paywall & tenant active status for protected non-SYSTEM API endpoints
+                    String path = request.getRequestURI();
+                    if (tenantId != null && !"SYSTEM".equals(tenantId)
+                            && path.startsWith("/api/") && !path.startsWith("/api/v1/auth/")) {
+                        Tenant tenant = tenantRepository.findById(tenantId).orElse(null);
+                        if (tenant == null || !tenant.isActive()) {
+                            writeJsonError(response, HttpServletResponse.SC_FORBIDDEN,
+                                    "TENANT_SUSPENDED", "SUSPENDED",
+                                    "Akun apotek Anda sedang dinonaktifkan. Silakan hubungi Administrator.");
+                            blockedBySubscription = true;
+                            return;
+                        }
+                        boolean isExpired = tenant.getExpiredAt() != null
+                                && tenant.getExpiredAt().isBefore(LocalDateTime.now());
+                        if (isExpired || !"ACTIVE".equalsIgnoreCase(tenant.getBillingStatus())) {
+                            String effectiveStatus = isExpired ? "EXPIRED" : tenant.getBillingStatus();
+                            writeJsonError(response, 402,
+                                    "SUBSCRIPTION_REQUIRED", effectiveStatus,
+                                    "PENDING".equalsIgnoreCase(effectiveStatus)
+                                            ? "Akun apotek Anda masih menunggu aktivasi dari Administrator."
+                                            : "Masa aktif langganan apotek Anda telah berakhir. Silakan perpanjang langganan.");
+                            blockedBySubscription = true;
+                            return;
+                        }
+                    }
+
                     UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
                             userDetails,
                             null,
@@ -63,10 +94,26 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             SecurityContextHolder.clearContext();
         } finally {
             try {
-                filterChain.doFilter(request, response);
+                if (!blockedBySubscription) {
+                    filterChain.doFilter(request, response);
+                }
             } finally {
                 TenantContext.clear();
             }
         }
+    }
+
+    private void writeJsonError(
+            HttpServletResponse response,
+            int status,
+            String errorCode,
+            String billingStatus,
+            String message
+    ) throws IOException {
+        response.setStatus(status);
+        response.setContentType("application/json;charset=UTF-8");
+        response.getWriter().write(
+                "{\"error\":\"" + errorCode + "\",\"billingStatus\":\"" + billingStatus + "\",\"message\":\"" + message + "\"}"
+        );
     }
 }

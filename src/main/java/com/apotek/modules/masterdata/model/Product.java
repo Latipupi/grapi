@@ -13,7 +13,10 @@ import org.hibernate.annotations.Filter;
 import org.hibernate.annotations.BatchSize;
 
 @Entity
-@Table(name = "products")
+@Table(
+    name = "products",
+    uniqueConstraints = @UniqueConstraint(name = "uq_products_tenant_sku", columnNames = {"tenant_id", "sku"})
+)
 @Filter(name = "tenantFilter", condition = "tenant_id = :tenantId")
 @NoArgsConstructor
 @AllArgsConstructor
@@ -53,7 +56,7 @@ public class Product {
     @Column(nullable = false)
     private String name;
 
-    @Column(unique = true)
+    @Column
     private String sku;
 
     private String barcode;
