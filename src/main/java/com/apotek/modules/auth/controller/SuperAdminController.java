@@ -80,14 +80,55 @@ public class SuperAdminController {
         validateSuperAdmin();
         return tenantRepository.findById(id)
                 .map(tenant -> {
-                    tenant.setSubscriptionPlan(request.getSubscriptionPlan());
-                    tenant.setBillingStatus(request.getBillingStatus());
-                    tenant.setExpiredAt(request.getExpiredAt());
+                    LocalDateTime now = LocalDateTime.now();
+                    String previousStatus = tenant.getBillingStatus();
+                    String plan = request.getSubscriptionPlan() != null ? request.getSubscriptionPlan() : tenant.getSubscriptionPlan();
+                    String nextStatus = request.getBillingStatus() != null ? request.getBillingStatus() : tenant.getBillingStatus();
+                    LocalDateTime nextExpiredAt = request.getExpiredAt() != null ? request.getExpiredAt() : tenant.getExpiredAt();
+
+                    if ("ACTIVE".equalsIgnoreCase(nextStatus) && request.isActive()) {
+                        boolean expiredOrMissing = nextExpiredAt == null || nextExpiredAt.isBefore(now);
+                        if (expiredOrMissing) {
+                            nextExpiredAt = "FREE_TRIAL".equalsIgnoreCase(plan) ? now.plusDays(14) : now.plusDays(30);
+                        } else if ("PENDING".equalsIgnoreCase(previousStatus) && "FREE_TRIAL".equalsIgnoreCase(plan)
+                                && nextExpiredAt.isBefore(now.plusDays(13))) {
+                            nextExpiredAt = now.plusDays(14);
+                        }
+                    } else if (nextExpiredAt == null) {
+                        nextExpiredAt = now.plusDays(14);
+                    }
+
+                    tenant.setSubscriptionPlan(plan);
+                    tenant.setBillingStatus(nextStatus);
+                    tenant.setExpiredAt(nextExpiredAt);
                     tenant.setMaxUsers(request.getMaxUsers());
                     tenant.setMaxBranches(request.getMaxBranches());
                     tenant.setPrice(request.getPrice());
                     tenant.setActive(request.isActive());
                     
+                    Tenant saved = tenantRepository.save(tenant);
+                    return ResponseEntity.ok(saved);
+                })
+                .orElse(ResponseEntity.notFound().build());
+    }
+
+    @PutMapping("/tenants/{id}/activate")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OWNER')")
+    public ResponseEntity<?> activateTenant(@PathVariable String id) {
+        validateSuperAdmin();
+        return tenantRepository.findById(id)
+                .map(tenant -> {
+                    LocalDateTime now = LocalDateTime.now();
+                    String previousStatus = tenant.getBillingStatus();
+                    tenant.setActive(true);
+                    tenant.setBillingStatus("ACTIVE");
+
+                    boolean isTrial = "FREE_TRIAL".equalsIgnoreCase(tenant.getSubscriptionPlan());
+                    boolean expiredOrMissing = tenant.getExpiredAt() == null || tenant.getExpiredAt().isBefore(now);
+                    if (expiredOrMissing || "PENDING".equalsIgnoreCase(previousStatus)) {
+                        tenant.setExpiredAt(isTrial ? now.plusDays(14) : now.plusDays(30));
+                    }
+
                     Tenant saved = tenantRepository.save(tenant);
                     return ResponseEntity.ok(saved);
                 })
@@ -103,11 +144,18 @@ public class SuperAdminController {
         validateSuperAdmin();
         return tenantRepository.findById(id)
                 .map(tenant -> {
+                    LocalDateTime now = LocalDateTime.now();
+                    String previousStatus = tenant.getBillingStatus();
                     tenant.setActive(active);
                     if (!active) {
                         tenant.setBillingStatus("SUSPENDED");
                     } else {
                         tenant.setBillingStatus("ACTIVE");
+                        boolean isTrial = "FREE_TRIAL".equalsIgnoreCase(tenant.getSubscriptionPlan());
+                        boolean expiredOrMissing = tenant.getExpiredAt() == null || tenant.getExpiredAt().isBefore(now);
+                        if (expiredOrMissing || "PENDING".equalsIgnoreCase(previousStatus)) {
+                            tenant.setExpiredAt(isTrial ? now.plusDays(14) : now.plusDays(30));
+                        }
                     }
                     Tenant saved = tenantRepository.save(tenant);
                     return ResponseEntity.ok(saved);

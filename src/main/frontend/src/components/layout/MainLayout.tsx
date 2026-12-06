@@ -6,7 +6,7 @@ import api from '../../api/api';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import type { RootState } from '../../store';
-import { logout } from '../../store/authSlice';
+import { logout, syncSubscriptionStatus } from '../../store/authSlice';
 import { 
   LayoutDashboard, 
   Package, 
@@ -126,6 +126,29 @@ const MainLayout: React.FC = () => {
     });
   };
 
+  const isPaywallBlocked = tenantId !== 'SYSTEM' && (billingStatus === 'EXPIRED' || billingStatus === 'SUSPENDED' || billingStatus === 'PENDING');
+
+  useEffect(() => {
+    if (!tenantId || tenantId === 'SYSTEM') return;
+    let cancelled = false;
+    api.get('/auth/status')
+      .then((res) => {
+        if (cancelled) return;
+        const nextStatus = res.data?.billingStatus;
+        const wasBlocked = billingStatus && billingStatus !== 'ACTIVE';
+        dispatch(syncSubscriptionStatus(res.data));
+        if (wasBlocked && nextStatus === 'ACTIVE') {
+          queryClient.invalidateQueries();
+        }
+      })
+      .catch(() => {
+        // Ignore transient network errors; existing state remains
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tenantId]);
+
   const { data: notifData } = useQuery<{
     totalCount: number;
     expiredCount: number;
@@ -152,6 +175,7 @@ const MainLayout: React.FC = () => {
       const res = await api.get('/dashboard/notifications', { params });
       return res.data;
     },
+    enabled: !isPaywallBlocked,
     refetchInterval: 60000,
   });
 
@@ -303,7 +327,7 @@ const MainLayout: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-50 flex overflow-x-hidden">
       {/* Paywall blocker overlay */}
-      {tenantId !== 'SYSTEM' && (billingStatus === 'EXPIRED' || billingStatus === 'SUSPENDED' || billingStatus === 'PENDING') && (
+      {isPaywallBlocked && (
         <PaywallOverlay />
       )}
 

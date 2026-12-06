@@ -105,6 +105,27 @@ const SuperAdminDashboardPage: React.FC = () => {
     }
   });
 
+  // Quick activate mutation for PENDING / EXPIRED tenants
+  const activateMutation = useMutation({
+    mutationFn: (id: string) =>
+      api.put(`/super-admin/tenants/${id}/activate`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['super-admin-tenants'] });
+      queryClient.invalidateQueries({ queryKey: ['super-admin-stats'] });
+      alert('Tenant berhasil diaktifkan!');
+    },
+    onError: (error: any) => {
+      alert('Gagal mengaktifkan tenant: ' + (error.response?.data?.message || error.message));
+    }
+  });
+
+  const formatLocalDateTimeInput = (daysFromNow: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + daysFromNow);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
   // Reset Owner password mutation
   const resetPasswordMutation = useMutation({
     mutationFn: ({ id, newPassword }: { id: string; newPassword: string }) =>
@@ -135,16 +156,26 @@ const SuperAdminDashboardPage: React.FC = () => {
 
   const handleSaveBilling = () => {
     if (!selectedTenant) return;
+    const normalizedExpiredAt = editExpiredAt
+      ? (editExpiredAt.length === 16 ? `${editExpiredAt}:00` : editExpiredAt)
+      : null;
     const payload = {
       subscriptionPlan: editPlan,
       billingStatus: editStatus,
-      expiredAt: editExpiredAt + ':00', // Append seconds
+      expiredAt: normalizedExpiredAt,
       maxUsers: Number(editMaxUsers),
       maxBranches: Number(editMaxBranches),
       price: Number(editPrice),
       active: editActive,
     };
     updateBillingMutation.mutate(payload);
+  };
+
+  const handleQuickActivate = (tenant: Tenant) => {
+    const durationText = tenant.subscriptionPlan === 'FREE_TRIAL' ? '14 hari (Free Trial)' : '30 hari';
+    if (confirm(`Aktifkan tenant "${tenant.name}" sekarang dengan masa aktif ${durationText}?`)) {
+      activateMutation.mutate(tenant.id);
+    }
   };
 
   const handleToggleActive = (tenant: Tenant) => {
@@ -335,6 +366,8 @@ const SuperAdminDashboardPage: React.FC = () => {
                         <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-black tracking-wide border ${
                           tenant.billingStatus === 'ACTIVE' 
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-100' 
+                            : tenant.billingStatus === 'PENDING'
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
                             : 'bg-rose-50 text-rose-700 border-rose-100'
                         }`}>
                           {tenant.billingStatus}
@@ -351,6 +384,17 @@ const SuperAdminDashboardPage: React.FC = () => {
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center justify-center gap-1">
+                          {tenant.billingStatus === 'PENDING' && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              title="Aktifkan Tenant"
+                              className="w-8 h-8 p-0 rounded-full hover:bg-emerald-50 text-emerald-600"
+                              onClick={() => handleQuickActivate(tenant)}
+                            >
+                              <CheckCircle2 className="w-4 h-4" />
+                            </Button>
+                          )}
                           <Button 
                             variant="ghost" 
                             size="sm" 
@@ -473,7 +517,18 @@ const SuperAdminDashboardPage: React.FC = () => {
               <select
                 className="w-full h-10 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold text-slate-700 cursor-pointer"
                 value={editStatus}
-                onChange={(e) => setEditStatus(e.target.value)}
+                onChange={(e) => {
+                  const nextStatus = e.target.value;
+                  setEditStatus(nextStatus);
+                  if (nextStatus === 'ACTIVE') {
+                    setEditActive(true);
+                    const currentExp = editExpiredAt ? new Date(editExpiredAt) : null;
+                    const isExpiredOrEmpty = !currentExp || isNaN(currentExp.getTime()) || currentExp <= new Date();
+                    if (isExpiredOrEmpty || selectedTenant?.billingStatus === 'PENDING') {
+                      setEditExpiredAt(formatLocalDateTimeInput(editPlan === 'FREE_TRIAL' ? 14 : 30));
+                    }
+                  }
+                }}
               >
                 <option value="PENDING">PENDING (Menunggu Aktivasi)</option>
                 <option value="ACTIVE">ACTIVE (Aktif Lancar)</option>

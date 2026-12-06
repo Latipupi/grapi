@@ -1,22 +1,51 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
-import { logout } from '../../store/authSlice';
+import { useQueryClient } from '@tanstack/react-query';
+import { logout, syncSubscriptionStatus } from '../../store/authSlice';
+import api from '../../api/api';
 import type { RootState } from '../../store';
 import { Button } from '../../components/ui/Button';
-import { Lock, LogOut, Phone, Clock } from 'lucide-react';
+import { Lock, LogOut, Phone, Clock, RefreshCw } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 const PaywallOverlay: React.FC = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [checking, setChecking] = useState(false);
+  const [statusFeedback, setStatusFeedback] = useState('');
   const { billingStatus, subscriptionPlan, expiredAt, fullName, adminWhatsApp, tenantId } = useSelector(
     (state: RootState) => state.auth
   );
 
   const handleLogout = () => {
+    queryClient.clear();
     dispatch(logout());
     navigate('/login');
+  };
+
+  const handleCheckStatus = async () => {
+    setChecking(true);
+    setStatusFeedback('');
+    try {
+      const res = await api.get('/auth/status');
+      dispatch(syncSubscriptionStatus(res.data));
+      if (res.data?.billingStatus === 'ACTIVE' && res.data?.active !== false) {
+        queryClient.invalidateQueries();
+      } else {
+        const current = res.data?.billingStatus || billingStatus || 'PENDING';
+        setStatusFeedback(
+          current === 'PENDING'
+            ? 'Status akun masih PENDING (menunggu aktivasi Super Admin).'
+            : `Status akun saat ini masih ${current}. Hubungi Administrator untuk aktivasi.`
+        );
+      }
+    } catch {
+      setStatusFeedback('Gagal memeriksa status akun. Silakan coba lagi.');
+    } finally {
+      setChecking(false);
+    }
   };
 
   const getPlanName = (plan: string | null) => {
@@ -140,28 +169,43 @@ const PaywallOverlay: React.FC = () => {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-col sm:flex-row gap-3 pt-2">
+        <div className="space-y-3 pt-2">
           <Button
-            onClick={handleLogout}
-            variant="outline"
-            className="flex-1 h-12 rounded-xl text-slate-600 border-slate-200 flex items-center justify-center gap-2"
+            onClick={handleCheckStatus}
+            disabled={checking}
+            className="w-full h-11 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl flex items-center justify-center gap-2"
           >
-            <LogOut className="w-4 h-4" />
-            Keluar Sesi
+            <RefreshCw className={`w-4 h-4 ${checking ? 'animate-spin' : ''}`} />
+            {checking ? 'Memeriksa Status...' : 'Cek Status Aktivasi'}
           </Button>
-          <a
-            href={`https://wa.me/${adminWhatsApp || '628123456789'}?text=${encodeURIComponent(getWhatsAppMessage())}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex-1"
-          >
+          {statusFeedback && (
+            <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-100 rounded-xl px-3 py-2">
+              {statusFeedback}
+            </p>
+          )}
+          <div className="flex flex-col sm:flex-row gap-3">
             <Button
-              className="w-full h-12 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-100"
+              onClick={handleLogout}
+              variant="outline"
+              className="flex-1 h-12 rounded-xl text-slate-600 border-slate-200 flex items-center justify-center gap-2"
             >
-              <Phone className="w-4 h-4" />
-              {isPending ? 'Aktivasi via WA' : 'Hubungi Admin WA'}
+              <LogOut className="w-4 h-4" />
+              Keluar Sesi
             </Button>
-          </a>
+            <a
+              href={`https://wa.me/${adminWhatsApp || '628123456789'}?text=${encodeURIComponent(getWhatsAppMessage())}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1"
+            >
+              <Button
+                className="w-full h-12 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-100"
+              >
+                <Phone className="w-4 h-4" />
+                {isPending ? 'Aktivasi via WA' : 'Hubungi Admin WA'}
+              </Button>
+            </a>
+          </div>
         </div>
       </motion.div>
     </div>

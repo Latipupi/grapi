@@ -9,6 +9,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -82,6 +85,67 @@ public class AuthController {
                 .expiredAt(expiredAtStr)
                 .adminWhatsApp(adminWhatsApp)
                 .build());
+    }
+
+    @GetMapping("/status")
+    public ResponseEntity<?> getAuthStatus() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated() || "anonymousUser".equals(authentication.getPrincipal())) {
+            return ResponseEntity.status(401).body(new MessageResponse("Sesi login tidak valid"));
+        }
+
+        var userOpt = userRepository.findByUsername(authentication.getName());
+        if (userOpt.isEmpty()) {
+            return ResponseEntity.status(401).body(new MessageResponse("Pengguna tidak ditemukan"));
+        }
+
+        var user = userOpt.get();
+        var tenantOpt = tenantRepository.findById(user.getTenantId());
+        String billingStatus = "ACTIVE";
+        String subscriptionPlan = "FREE_TRIAL";
+        String expiredAtStr = "";
+        boolean active = true;
+
+        if (tenantOpt.isPresent()) {
+            var tenant = tenantOpt.get();
+            active = tenant.isActive();
+            if (!active) {
+                billingStatus = "SUSPENDED";
+            } else {
+                if (!"SYSTEM".equals(tenant.getId()) && tenant.getExpiredAt() != null
+                        && tenant.getExpiredAt().isBefore(java.time.LocalDateTime.now())) {
+                    if (!"EXPIRED".equalsIgnoreCase(tenant.getBillingStatus())) {
+                        tenant.setBillingStatus("EXPIRED");
+                        tenantRepository.save(tenant);
+                    }
+                }
+                billingStatus = tenant.getBillingStatus();
+            }
+            subscriptionPlan = tenant.getSubscriptionPlan();
+            expiredAtStr = tenant.getExpiredAt() != null ? tenant.getExpiredAt().toString() : "";
+        }
+
+        String adminWhatsApp = tenantRepository.findById("SYSTEM")
+                .map(Tenant::getWhatsappNumber)
+                .orElse("628123456789");
+
+        return ResponseEntity.ok(StatusResponse.builder()
+                .active(active)
+                .billingStatus(billingStatus)
+                .subscriptionPlan(subscriptionPlan)
+                .expiredAt(expiredAtStr)
+                .adminWhatsApp(adminWhatsApp)
+                .build());
+    }
+
+    @Data
+    @Builder
+    public static class StatusResponse {
+        private boolean active;
+        private String billingStatus;
+        private String subscriptionPlan;
+        private String expiredAt;
+        private String adminWhatsApp;
     }
 
     @Data

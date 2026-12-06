@@ -80,6 +80,33 @@ const authSlice = createSlice({
       state.billingStatus = action.payload;
       localStorage.setItem('billingStatus', action.payload);
     },
+    syncSubscriptionStatus: (
+      state,
+      action: PayloadAction<{
+        billingStatus?: string;
+        subscriptionPlan?: string;
+        expiredAt?: string;
+        adminWhatsApp?: string;
+      }>
+    ) => {
+      const { billingStatus, subscriptionPlan, expiredAt, adminWhatsApp } = action.payload;
+      if (billingStatus) {
+        state.billingStatus = billingStatus;
+        localStorage.setItem('billingStatus', billingStatus);
+      }
+      if (subscriptionPlan) {
+        state.subscriptionPlan = subscriptionPlan;
+        localStorage.setItem('subscriptionPlan', subscriptionPlan);
+      }
+      if (expiredAt !== undefined) {
+        state.expiredAt = expiredAt;
+        localStorage.setItem('expiredAt', expiredAt);
+      }
+      if (adminWhatsApp) {
+        state.adminWhatsApp = adminWhatsApp;
+        localStorage.setItem('adminWhatsApp', adminWhatsApp);
+      }
+    },
     logout: (state) => {
       state.token = null;
       state.userId = null;
@@ -109,5 +136,5 @@ const authSlice = createSlice({
   },
 });
 
-export const { setCredentials, setBillingStatus, logout } = authSlice.actions;
+export const { setCredentials, setBillingStatus, syncSubscriptionStatus, logout } = authSlice.actions;
 export default authSlice.reducer;
