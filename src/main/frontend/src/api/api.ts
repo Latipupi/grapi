@@ -11,8 +11,10 @@ const api = axios.create({
 
 api.interceptors.request.use(
   (config) => {
+    const url = config.url || '';
+    const isPublicAuth = url.includes('/auth/login') || url.includes('/auth/register');
     const token = localStorage.getItem('token');
-    if (token) {
+    if (token && !isPublicAuth) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -27,8 +29,9 @@ api.interceptors.response.use(
   (error) => {
     const status = error.response?.status;
     const data = error.response?.data;
+    const url = error.config?.url || '';
 
-    if (status === 401) {
+    if (status === 401 && !url.includes('/auth/login')) {
       localStorage.clear();
       window.location.href = '/login';
     } else if (status === 402 || (status === 403 && data?.error === 'TENANT_SUSPENDED')) {
